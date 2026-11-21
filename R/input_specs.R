@@ -854,7 +854,23 @@ quicknet_check_nira <- function(args) {
   } else {
     checked <- tryCatch(
       {
-        quicknet_nira_extract_parameters(fit)
+        parameters <- quicknet_nira_extract_parameters(fit)
+        engine <- match.arg(args[["engine"]] %||% "auto",
+          c("auto", "exact", "literature", "native"))
+        store_samples <- args[["store_samples"]] %||% FALSE
+        if (!quicknet_nira_is_flag(store_samples)) {
+          stop("store_samples must be TRUE or FALSE.", call. = FALSE)
+        }
+        selection <- quicknet_nira_select_engine(
+          engine, length(parameters$thresholds), args[["exact_max_nodes"]] %||% 20L,
+          store_samples
+        )
+        reps <- args[["bootstrap_reps"]] %||% 0L
+        quicknet_nira_validate_bootstrap(reps, selection$engine, fit$model)
+        if (reps > 0L) {
+          refit_args <- quicknet_cross_refit_args(fit)
+          quicknet_check_row_args(refit_args$backend_args, "NIRA participant bootstrap")
+        }
         NULL
       },
       error = function(error) conditionMessage(error)

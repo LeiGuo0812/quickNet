@@ -1,27 +1,26 @@
 #' Plot quickNet NIRA results
 #'
 #' Visualize model-implied intervention effects, intervention rankings,
-#' Monte Carlo rank stability, or moderation estimates from a
-#' \code{quicknet_nira} object. If intervention simulation was blocked by
+#' rank stability, or moderation estimates from a
+#' \code{quicknet_nira} object. If the analysis was blocked by
 #' stable moderation, or if a requested result is unavailable, the function
 #' returns an explanatory \code{ggplot} information panel instead of failing.
 #'
 #' @param x A \code{quicknet_nira} object.
-#' @param type Plot type. \code{"effect"} shows directional intervention
-#'   effects and adjusted-significance markers; \code{"rank"} shows one or
+#' @param type Plot type. \code{"effect"} shows original and intervention
+#'   means with adjusted-significance markers when available; \code{"rank"} shows one or
 #'   more node-ranking measures; \code{"stability"} shows the cumulative
-#'   probability of attaining each rank or better across Monte Carlo
-#'   repetitions; and \code{"moderation"} shows moderation estimates with
+#'   probability of attaining each rank or better across the selected
+#'   stability repetitions; and \code{"moderation"} shows moderation estimates with
 #'   confidence intervals.
 #' @param top_n Optional positive integer giving the maximum number of nodes or
 #'   moderation effects to display. Nodes are selected by absolute intervention
 #'   effect, mean reported rank, or mean stability rank, as appropriate.
 #'
-#' @details A star in an effect plot denotes an adjusted permutation
-#'   \eqn{p < .05}. Stability is Monte Carlo simulation stability, not bootstrap
-#'   stability. All plots carry an explicit reminder that the displayed
-#'   intervention results are model-implied simulations rather than causal
-#'   treatment effects.
+#' @details A star in a Monte Carlo effect plot denotes an adjusted permutation
+#'   \eqn{p < .05}. Exact-mode effect plots show conditional means and cite
+#'   Cui (2026). Stability plots label the source of uncertainty as participant
+#'   bootstrap or fixed-network Monte Carlo simulation.
 #'
 #' @return A \code{ggplot} object. Unavailable and moderation-blocked results
 #'   are represented by an information panel with the same return class.
@@ -39,8 +38,8 @@ get_nira_plot <- function(x,
     return(quicknet_nira_plot_information(
       title = "NIRA intervention analysis blocked",
       message = paste(
-        "Stable moderation was detected, so intervention effects were not",
-        "simulated. Use type = \"moderation\" to inspect the moderation results."
+        "Stable moderation blocked intervention analysis.",
+        "Use type = \"moderation\" to inspect the moderation results."
       )
     ))
   }
@@ -52,15 +51,16 @@ get_nira_plot <- function(x,
     stability = quicknet_nira_plot_stability(x, top_n = top_n),
     moderation = quicknet_nira_plot_moderation(x, top_n = top_n)
   )
-  if (identical(x$status, "completed_fixed_edge_assumption_violated")) {
-    plot <- plot + ggplot2::labs(
-      caption = paste(
-        quicknet_nira_plot_caption(),
-        "Stable moderation was detected; the fixed-edge assumption is violated."
-      )
-    )
-  }
-  plot
+  caption <- c(
+    quicknet_nira_plot_caption(),
+    if (identical(x$settings$engine, "exact") && !is.null(x$interventions)) {
+      "Exact enumeration: Cui (2026), doi:10.1177/25152459261495514."
+    },
+    if (identical(x$status, "completed_fixed_edge_assumption_violated")) {
+      "Stable moderation was detected. The fixed-edge assumption is violated."
+    }
+  )
+  plot + ggplot2::labs(caption = paste(caption, collapse = "\n"))
 }
 
 #' @rdname get_nira_plot
@@ -76,7 +76,7 @@ plot.quicknet_nira <- function(x,
 }
 
 quicknet_nira_plot_caption <- function() {
-  "Model-implied simulation; not a causal treatment effect."
+  "Model projections conditional on the fitted Ising network."
 }
 
 quicknet_nira_plot_validate_top_n <- function(top_n) {
@@ -133,6 +133,7 @@ quicknet_nira_plot_information <- function(title, message) {
 
 quicknet_nira_plot_effect <- function(x, top_n) {
   interventions <- x$interventions
+  exact <- identical(x$settings$engine, "exact")
   if (!is.data.frame(interventions) || nrow(interventions) == 0L) {
     return(quicknet_nira_plot_information(
       title = "NIRA intervention effects unavailable",
@@ -145,14 +146,11 @@ quicknet_nira_plot_effect <- function(x, top_n) {
       message = "The intervention results do not contain node identifiers."
     ))
   }
-  required_columns <- c("mean_total_score", "ci_lower", "ci_upper")
+  required_columns <- c("mean_total_score", if (!exact) c("ci_lower", "ci_upper"))
   if (!all(required_columns %in% names(interventions))) {
     return(quicknet_nira_plot_information(
       title = "NIRA intervention effects unavailable",
-      message = paste(
-        "The intervention results do not contain condition means and",
-        "normal-approximation confidence intervals."
-      )
+      message = "Required intervention summaries are unavailable."
     ))
   }
 
@@ -163,21 +161,16 @@ quicknet_nira_plot_effect <- function(x, top_n) {
   } else {
     abs(suppressWarnings(as.numeric(selected$raw_mean_difference)))
   }
-  selected <- selected[
-    nzchar(selected$node) &
-      is.finite(selected$mean_total_score) &
-      is.finite(selected$ci_lower) &
-      is.finite(selected$ci_upper),
-    ,
-    drop = FALSE
-  ]
+  valid <- nzchar(selected$node) & is.finite(selected$mean_total_score)
+  if (!exact) valid <- valid & is.finite(selected$ci_lower) & is.finite(selected$ci_upper)
+  selected <- selected[valid, , drop = FALSE]
   ordering_value <- ordering_value[match(selected$node, interventions$node)]
   selected <- selected[order(ordering_value, decreasing = TRUE), , drop = FALSE]
   if (!is.null(top_n)) selected <- utils::head(selected, top_n)
   if (nrow(selected) == 0L) {
     return(quicknet_nira_plot_information(
       title = "NIRA intervention effects unavailable",
-      message = "No finite condition means and confidence intervals are available."
+      message = "No finite condition summaries are available."
     ))
   }
 
@@ -206,8 +199,8 @@ quicknet_nira_plot_effect <- function(x, top_n) {
     node = selected$node,
     condition = "Intervention",
     mean = as.numeric(selected$mean_total_score),
-    lower = as.numeric(selected$ci_lower),
-    upper = as.numeric(selected$ci_upper),
+    lower = if (exact) NA_real_ else as.numeric(selected$ci_lower),
+    upper = if (exact) NA_real_ else as.numeric(selected$ci_upper),
     stringsAsFactors = FALSE
   )
   plot_data <- rbind(original_rows, intervention_rows)
@@ -217,22 +210,7 @@ quicknet_nira_plot_effect <- function(x, top_n) {
     plot_data$condition,
     levels = c("Original", "Intervention")
   )
-  significance <- quicknet_nira_plot_significance(x, selected$node)
-  marker_range <- range(c(plot_data$lower, plot_data$upper), finite = TRUE)
-  marker_offset <- max(diff(marker_range) * 0.025, 0.02)
-  marker_data <- data.frame(
-    node = factor(selected$node, levels = node_levels),
-    marker_position = selected$ci_upper + marker_offset,
-    marker = ifelse(significance$significant, "*", ""),
-    stringsAsFactors = FALSE
-  )
-  subtitle <- if (significance$available) {
-    "Monte Carlo intervals under a fixed network\n* simulated-distribution adjusted permutation p < .05"
-  } else {
-    "Monte Carlo intervals under a fixed network\nAdjusted permutation significance is unavailable"
-  }
-
-  ggplot2::ggplot(
+  plot <- ggplot2::ggplot(
     plot_data,
     ggplot2::aes(
       x = node,
@@ -240,24 +218,42 @@ quicknet_nira_plot_effect <- function(x, top_n) {
       colour = condition,
       group = condition
     )
-  ) +
-    ggplot2::geom_errorbar(
+  )
+  subtitle <- "Exact equilibrium means under the fitted Ising network"
+  if (!exact) {
+    significance <- quicknet_nira_plot_significance(x, selected$node)
+    marker_range <- range(c(plot_data$lower, plot_data$upper), finite = TRUE)
+    marker_offset <- max(diff(marker_range) * 0.025, 0.02)
+    marker_data <- data.frame(
+      node = factor(selected$node, levels = node_levels),
+      marker_position = selected$ci_upper + marker_offset,
+      marker = ifelse(significance$significant, "*", ""),
+      stringsAsFactors = FALSE
+    )
+    subtitle <- if (significance$available) {
+      "Monte Carlo intervals under a fixed network\n* simulated-distribution adjusted permutation p < .05"
+    } else {
+      "Monte Carlo intervals under a fixed network"
+    }
+    plot <- plot + ggplot2::geom_errorbar(
       ggplot2::aes(ymin = lower, ymax = upper),
       width = 0.18,
       linewidth = 0.65,
       position = ggplot2::position_dodge(width = 0.45)
     ) +
+      ggplot2::geom_text(
+        data = marker_data,
+        ggplot2::aes(x = node, y = marker_position, label = marker),
+        inherit.aes = FALSE,
+        size = 5,
+        fontface = "bold",
+        colour = "#8b1e1e"
+      )
+  }
+  plot +
     ggplot2::geom_point(
       size = 2.8,
       position = ggplot2::position_dodge(width = 0.45)
-    ) +
-    ggplot2::geom_text(
-      data = marker_data,
-      ggplot2::aes(x = node, y = marker_position, label = marker),
-      inherit.aes = FALSE,
-      size = 5,
-      fontface = "bold",
-      colour = "#8b1e1e"
     ) +
     ggplot2::scale_colour_manual(
       values = c(Original = "#365f7f", Intervention = "#b7654a")
@@ -267,7 +263,7 @@ quicknet_nira_plot_effect <- function(x, top_n) {
       title = "NIRA original and intervention conditions",
       subtitle = subtitle,
       x = NULL,
-      y = "Mean total score with normal-approximation 95% CI",
+      y = if (exact) "Expected total score" else "Mean total score with normal-approximation 95% CI",
       colour = "Condition",
       caption = quicknet_nira_plot_caption()
     ) +
@@ -452,12 +448,13 @@ quicknet_nira_plot_rank_data <- function(x) {
 
 quicknet_nira_plot_stability <- function(x, top_n) {
   stability <- x$stability
+  bootstrap <- identical(stability$source, "participant_bootstrap")
   frequencies <- if (is.list(stability)) stability$rank_frequencies else NULL
   if (!is.data.frame(frequencies) || nrow(frequencies) == 0L ||
       !all(c("node", "rank") %in% names(frequencies))) {
     return(quicknet_nira_plot_information(
       title = "NIRA rank stability unavailable",
-      message = "No Monte Carlo rank-frequency results are available."
+      message = "Rank-frequency results require successful stability repetitions."
     ))
   }
 
@@ -531,8 +528,12 @@ quicknet_nira_plot_stability <- function(x, top_n) {
       labels = scales::label_percent(accuracy = 1)
     ) +
     ggplot2::labs(
-      title = "NIRA Monte Carlo rank stability",
-      subtitle = "Cumulative rank probability across simulations of the fixed network",
+      title = if (bootstrap) "NIRA participant bootstrap rank stability" else "NIRA Monte Carlo rank stability",
+      subtitle = if (bootstrap) {
+        "Cumulative rank frequency across successful participant refits"
+      } else {
+        "Cumulative rank probability across simulations of the fixed network"
+      },
       x = "Rank threshold",
       y = "Cumulative occurrence",
       colour = "Node",

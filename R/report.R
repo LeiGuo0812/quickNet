@@ -10,8 +10,8 @@
 #'
 #' @return A \code{quicknet_report} object. For \code{quicknet_nira} inputs it
 #'   contains analysis status and settings, rounded effect, ranking,
-#'   permutation, stability, and moderation tables, assumptions, warnings, and
-#'   an explicit model-implied/non-causal interpretation boundary. For
+#'   permutation, stability, participant bootstrap effect, and moderation
+#'   tables, assumptions, warnings, and method references. For
 #'   \code{quicknet_fit} inputs it contains model registry metadata, sample,
 #'   estimation, fit-index, parameter, modification-index, constraint, network,
 #'   edge, node, and model-specific tables. The analysis_sample entry distinguishes
@@ -88,6 +88,8 @@ quicknet_report_nira <- function(fit, digits = 3) {
     fit$stability
   }
   stability <- quicknet_report_nira_round_table(stability_table, digits)
+  bootstrap_effects <- if (is.list(fit$stability)) fit$stability$effect_summary else NULL
+  bootstrap_effects <- quicknet_report_nira_round_table(bootstrap_effects, digits)
 
   moderation_table <- if (is.list(fit$moderation)) {
     fit$moderation$table
@@ -105,6 +107,7 @@ quicknet_report_nira <- function(fit, digits = 3) {
     rankings = rankings,
     permutation = permutation,
     stability = stability,
+    bootstrap_effects = bootstrap_effects,
     moderation = moderation,
     assumptions = assumptions,
     warnings = fit$warnings %||% character(),
@@ -112,7 +115,7 @@ quicknet_report_nira <- function(fit, digits = 3) {
       quicknet_report_nira_text(fit, effects, digits),
       paste(quicknet_nira_comparison_notes(fit), collapse = " ")
     ),
-    references = quicknet_nira_reference()
+    references = fit$references %||% quicknet_nira_reference(fit$settings$engine)
   )
   class(report) <- "quicknet_report"
   report
@@ -178,15 +181,29 @@ quicknet_report_nira_text <- function(fit, effects, digits) {
   } else {
     status <- as.character(status[[1L]])
   }
-  interpretation <- paste(
+  exact <- identical(fit$settings$engine, "exact")
+  interpretation <- if (exact) {
+    paste(
+      "The exact engine follows Cui (2026), https://doi.org/10.1177/25152459261495514.",
+      "The projected effects condition on the fitted Ising parameters.",
+      "Clinical treatment effects require external intervention evidence."
+    )
+  } else paste(
     "NIRA results are model-implied simulations, not causal treatment effects.",
     "Intervals and permutation tests condition on the fixed fitted network; see the NIRA documentation and cited method."
   )
+  if (is.list(fit$stability) && identical(fit$stability$source, "participant_bootstrap")) {
+    interpretation <- paste0(
+      interpretation, " Participant bootstrap retained ", fit$stability$valid_reps,
+      "/", fit$stability$requested_reps, " refits. Effect intervals and rank frequencies",
+      " use the successful refits."
+    )
+  }
 
   if (identical(status, "blocked_by_moderation")) {
     return(paste0(
       "NIRA report for model ", model, ". Status: ", status, ". ",
-      "Stable moderation was detected, so intervention simulation was blocked ",
+      "Stable moderation was detected, so intervention analysis was blocked ",
       "and no intervention-effect ranking was produced. ",
       interpretation
     ))
@@ -216,19 +233,23 @@ quicknet_report_nira_text <- function(fit, effects, digits) {
   node_available <- "node" %in% names(effects)
   if (nrow(effects) > 0L && length(effect_column) > 0L && node_available) {
     effect_column <- effect_column[[1L]]
-    effect_values <- suppressWarnings(as.numeric(effects[[effect_column]]))
+    effect_values <- suppressWarnings(as.numeric(fit$interventions[[effect_column]]))
     valid <- is.finite(effect_values) &
       !is.na(effects$node) &
       nzchar(as.character(effects$node))
     if (any(valid)) {
       candidates <- which(valid)
-      best <- candidates[[which.max(effect_values[valid])]]
+      best <- if (exact) {
+        candidates[quicknet_nira_effect_rank(effect_values[valid], exact = TRUE) == 1L]
+      } else {
+        candidates[[which.max(effect_values[valid])]]
+      }
       return(paste0(
         "NIRA report for model ", model, ". Status: ", status, ". ",
-        "Intervention simulation evaluated ", nrow(effects), " nodes; ",
+        "Intervention analysis evaluated ", nrow(effects), " nodes. ",
         "the highest ", gsub("_", " ", effect_column, fixed = TRUE), " was ",
-        as.character(effects$node[[best]]), " = ",
-        round(effect_values[[best]], digits), ". ",
+        paste(as.character(effects$node[best]), collapse = ", "), " = ",
+        round(effect_values[[best[[1L]]]], digits), ". ",
       fixed_edge_notice,
       interpretation
       ))

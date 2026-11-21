@@ -1,5 +1,27 @@
 # quickNet 0.0.0.9000
 
+## Exact NIRA for binary Ising networks
+
+- `NIRA()` and `Perturbation(method = "nira")` now compute exact equilibrium
+  means, intervention effects, and target ranks by default up to 20 binary
+  Ising nodes. The `exact_max_nodes` setting controls the cutoff for automatic
+  selection of Monte Carlo. Exact results, reports, plots, and help cite the
+  method. [Cui (2026)](https://doi.org/10.1177/25152459261495514)
+- In exact mode, `bootstrap_reps` optionally resamples the original
+  participants and refits the exploratory Ising model with its original
+  settings. It reports effect intervals, standard errors, rank frequencies,
+  and refit failures. The fixed-edge moderation check applies to both engines.
+- On Wang et al.'s seven-node GAD-7 example (2,404 rows), exact enumeration
+  reproduced the ranking in Cui's Figure 1. All eight condition means agreed
+  with independent state-probability calculations within `1e-12`. The largest
+  difference from the 5,000-chain Monte Carlo comparison was 0.06194 symptoms.
+  All 200 participant refits succeeded. ASH, RES, and UW ranked first in
+  89.5%, 7.0%, and 3.5% of draws, respectively. These comparisons used a
+  fixed edge matrix. [Wang et al. (2026)](https://doi.org/10.1177/25152459261452944)
+- `R CMD check --no-manual` passed with 3,062 test assertions under R 4.5.3
+  in WSL. The updated NIRA README example ran independently.
+  [Validation and reproduction](docs/intervention-reliability-validation.md#exact-nira-audit-on-2026-11-21)
+
 ## Native network recovery and sample-size planning
 
 - `NetworkPower()` now defaults to `bootnet::netSimulator()` with an explicit

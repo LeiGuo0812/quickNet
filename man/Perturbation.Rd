@@ -38,14 +38,16 @@ Perturbation(
   parallel = FALSE,
   ncores = NULL,
   store_samples = FALSE,
-  engine = c("literature", "native"),
+  engine = c("auto", "exact", "literature", "native"),
   engine_iterations = 100L,
   config = list(),
   modules = NULL,
   anchors = NULL,
   symptom_weights = NULL,
   costs = NULL,
-  bootstrap_indices = NULL
+  bootstrap_indices = NULL,
+  exact_max_nodes = 20L,
+  bootstrap_reps = 0L
 )
 }
 \arguments{
@@ -112,14 +114,14 @@ moderation is detected.}
 
 \item{run_permutation, n_permutations, p_adjust}{NIRA permutation settings.}
 
-\item{run_stability, stability_reps, top_n}{NIRA Monte Carlo stability
-settings.}
+\item{run_stability, stability_reps, top_n}{NIRA rank stability settings.}
 
 \item{parallel, ncores}{Cross-platform NIRA parallel settings.}
 
 \item{store_samples}{Whether NIRA retains full primary binary simulations.}
 
-\item{engine}{NIRA simulation engine.}
+\item{engine}{NIRA calculation engine. The default selects exact
+enumeration (Cui, 2026) or Monte Carlo according to the network size.}
 
 \item{engine_iterations}{NIRA simulation sweeps per independently
 initialized condition; see \code{\link{NIRA}}.}
@@ -144,6 +146,9 @@ use 1. An outcome set with zero total weight uses its unweighted mean.}
 \code{config$bootstrap_replicates} rows and one column per participant.
 Entries are one-based participant indices. Use this with full analysis to
 reproduce precisely the same resamples across languages.}
+
+\item{exact_max_nodes, bootstrap_reps}{NIRA enumeration limit and optional
+original-participant bootstrap count; see \code{\link{NIRA}}.}
 }
 \value{
 A \code{quicknet_perturbation} object, or a

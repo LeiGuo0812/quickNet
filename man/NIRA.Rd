@@ -24,8 +24,10 @@ NIRA(
   ncores = NULL,
   seed = 2025L,
   store_samples = FALSE,
-  engine = c("literature", "native"),
-  engine_iterations = 100L
+  engine = c("auto", "exact", "literature", "native"),
+  engine_iterations = 100L,
+  exact_max_nodes = 20L,
+  bootstrap_reps = 0L
 )
 }
 \arguments{
@@ -39,8 +41,8 @@ delta) or `"aggravating"` (add the threshold delta).}
 \item{amount_of_SDs_perturbation}{Positive number of threshold standard
 deviations used for each single-node intervention.}
 
-\item{n_samples}{Number of independently initialized Ising chains simulated
-for every condition.}
+\item{n_samples}{Number of independently initialized Ising chains per
+condition in Monte Carlo mode.}
 
 \item{run_moderation}{Whether to test the fixed-edge assumption with a
 moderated graphical model before running NIRA.}
@@ -60,7 +62,7 @@ recommended for formal work.}
 edge simulation. If `TRUE`, simulation continues with an explicit
 assumption-violation warning.}
 
-\item{run_permutation}{Whether to run independent two-sample label
+\item{run_permutation}{In Monte Carlo mode, whether to run two-sample label
 permutation tests comparing every intervention with the original
 condition.}
 
@@ -68,8 +70,8 @@ condition.}
 
 \item{p_adjust}{Multiple-testing method accepted by `stats::p.adjust()`.}
 
-\item{run_stability}{Whether to repeat the complete set of condition
-simulations to estimate Monte Carlo ranking stability.}
+\item{run_stability}{In Monte Carlo mode, whether to repeat simulations
+to estimate fixed-network ranking stability.}
 
 \item{stability_reps}{Number of Monte Carlo stability repetitions. The
 default is suitable for formal analysis; 100 is intended only for
@@ -78,8 +80,9 @@ development or exploration.}
 \item{top_n}{Number of leading ranks used for the cumulative stability
 summary. `NULL` uses all nodes.}
 
-\item{parallel}{Whether moderation resampling and stability repetitions may
-use a cross-platform PSOCK cluster.}
+\item{parallel}{Whether moderation resampling and Monte Carlo stability
+repetitions may use a cross-platform PSOCK cluster. Participant bootstrap
+runs in the calling R process.}
 
 \item{ncores}{Positive number of workers. `NULL` selects a conservative
 value from `parallel::detectCores()`.}
@@ -87,35 +90,41 @@ value from `parallel::detectCores()`.}
 \item{seed}{Non-negative integer seed. Task-specific L'Ecuyer-CMRG streams
 are used so task results do not depend on worker scheduling.}
 
-\item{store_samples}{Whether to retain full binary sample matrices from the
-primary original and intervention conditions. Stability repetitions never
-retain binary matrices.}
+\item{store_samples}{Retain primary simulated binary samples. With
+`engine = "auto"`, this requests the Monte Carlo engine.}
 
-\item{engine}{`"literature"` calls `IsingSampler::IsingSampler()` using its
-0/1 Metropolis-Hastings parameterization. `"native"` uses independently
-initialized vectorized Gibbs chains with the same conditional
-probabilities.}
+\item{engine}{`"auto"` chooses exact enumeration when feasible and
+`"literature"` otherwise. `"exact"` enumerates with Cui's (2026) equilibrium
+probabilities. `"literature"` uses Metropolis-Hastings through
+`IsingSampler::IsingSampler()` and `"native"` uses quickNet's Gibbs sampler.}
 
 \item{engine_iterations}{Positive number of Metropolis-Hastings or Gibbs
 sweeps used to initialize each independently simulated condition. The
 default of 100 matches the literature reference workflow. This is a
 sensitivity control, not an automatic convergence diagnostic.}
+
+\item{exact_max_nodes}{Node limit for exact enumeration (default 20,
+allowed range 2 through 24). Run time increases with the number of states
+and bootstrap refits. The limit is a computational setting.}
+
+\item{bootstrap_reps}{Number of original participant-row bootstrap
+repetitions (zero, the default, or at least two). Applies to exact mode
+with exploratory Ising fits. Results are in `stability`, including
+`stability$effect_summary` and `stability$failure_records`.}
 }
 \value{
 An object of class `quicknet_nira`.
 }
 \description{
-`NIRA()` implements the single-network simulation-intervention workflow
-described by Wang et al. (2026). It first checks whether stable moderated
-interactions contradict the fixed-edge assumption, then simulates an
-original condition and one threshold intervention per node, performs
-optional two-sample permutation tests, and evaluates Monte Carlo ranking
-stability.
+`NIRA()` evaluates the original condition and one threshold intervention
+per node after an optional fixed-edge moderation check. The default uses
+exact 0/1 Ising enumeration (Cui, 2026) up to the configured node limit and
+the Monte Carlo workflow of Wang et al. (2026) for larger networks.
 }
 \details{
-The simulated effects are conditional on the fitted Ising parameters. They
-are model-implied projections, not causal treatment effects, and they do not
-propagate uncertainty from the original network estimation.
+Effects describe the model-implied difference in the expected number of
+active nodes at equilibrium, conditional on the fitted Ising parameters.
+Clinical treatment effects require external intervention evidence.
 
 
 The analysis assumes cross-sectional binary variables, independent
@@ -125,7 +134,16 @@ fixed edge-weight matrix after intervention, and a coherent construct with
 a meaningful total score. These substantive assumptions cannot be inferred
 automatically from a fitted object.
 
-Permutation p values compare independently generated score distributions
+Exact enumeration integrates over all binary states and reports condition
+means and population SDs. Optional participant bootstrap refits the same
+exploratory Ising estimator to resampled original observations and repeats
+enumeration. Each refit recalculates the dose in threshold SD units.
+The bootstrap reports percentile intervals for directional effects, their
+resampling SDs, and rank frequencies among successful draws. Exact ranks
+share the minimum rank for effects equal to 12 decimal places. All nodes
+tied at a qualifying rank contribute to top-k frequencies.
+
+In Monte Carlo mode, permutation p values compare generated score distributions
 while holding the estimated network fixed; they do not include original
 network-estimation uncertainty and are not evidence about real treatment
 effects. Normal confidence intervals and pooled-SD Cohen's d retain their
@@ -144,8 +162,8 @@ result <- NIRA(
   fit,
   perturbation_type = "alleviating",
   moderation_nboot = 1000,
-  n_permutations = 5000,
-  stability_reps = 1000,
+  engine = "auto",
+  bootstrap_reps = 200,
   parallel = TRUE,
   ncores = 4,
   seed = 2025
@@ -166,4 +184,9 @@ Wang, F., Wu, Y., Wu, Y., and Zhu, T. (2026). Simulation intervention for
 cross-sectional network models: Based on the R packages nodeIdentifyR and
 NIRApost. *Advances in Methods and Practices in Psychological Science*.
 \doi{10.1177/25152459261452944}
+
+Cui, J. (2026). An analytical solution eliminates Monte Carlo error in
+intervention analysis for Ising networks: A comment on Wang et al. (2026).
+*Advances in Methods and Practices in Psychological Science*, 9(4), 1-3.
+\doi{10.1177/25152459261495514}
 }

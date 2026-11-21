@@ -32,6 +32,9 @@ quicknet_nira_comparison_notes <- function(x) {
     notes <- c(notes, "No moderation results are available for this analysis.")
   }
   if (!is.null(x$interventions) && nrow(x$interventions) > 0L) {
+    if (identical(x$settings$engine, "exact")) {
+      notes <- c(notes, "The exact standardized effect uses the pooled population SD of the two Ising score distributions.")
+    }
     convention <- if (identical(x$settings$perturbation_type, "alleviating")) {
       "For this alleviating intervention, cohen_d = (original - intervention) / pooled SD, matching their sign convention."
     } else {
@@ -56,12 +59,19 @@ quicknet_print_comparison_notes <- function(notes) {
   invisible(NULL)
 }
 
-quicknet_nira_reference <- function() {
-  paste(
+quicknet_nira_reference <- function(engine = NULL) {
+  wang <- paste(
     "Wang, F., Wu, Y., Wu, Y., & Zhu, T. (2026).",
     "Simulation Intervention for Cross-Sectional Network Models:",
     "Based on the R Packages NodeIdentifyR and NIRApost.",
     "Advances in Methods and Practices in Psychological Science, 9(3), 1-18.",
     "https://doi.org/10.1177/25152459261452944"
   )
+  if (!identical(engine, "exact")) return(wang)
+  c(wang, paste(
+    "Cui, J. (2026). An Analytical Solution Eliminates Monte Carlo Error in",
+    "Intervention Analysis for Ising Networks: A Comment on Wang et al. (2026).",
+    "Advances in Methods and Practices in Psychological Science, 9(4), 1-3.",
+    "https://doi.org/10.1177/25152459261495514"
+  ))
 }

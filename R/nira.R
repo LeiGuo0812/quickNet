@@ -1,15 +1,13 @@
 #' Network intervention ranking analysis for a fitted Ising network
 #'
-#' `NIRA()` implements the single-network simulation-intervention workflow
-#' described by Wang et al. (2026). It first checks whether stable moderated
-#' interactions contradict the fixed-edge assumption, then simulates an
-#' original condition and one threshold intervention per node, performs
-#' optional two-sample permutation tests, and evaluates Monte Carlo ranking
-#' stability.
+#' `NIRA()` evaluates the original condition and one threshold intervention
+#' per node after an optional fixed-edge moderation check. The default uses
+#' exact 0/1 Ising enumeration (Cui, 2026) up to the configured node limit and
+#' the Monte Carlo workflow of Wang et al. (2026) for larger networks.
 #'
-#' The simulated effects are conditional on the fitted Ising parameters. They
-#' are model-implied projections, not causal treatment effects, and they do not
-#' propagate uncertainty from the original network estimation.
+#' Effects describe the model-implied difference in the expected number of
+#' active nodes at equilibrium, conditional on the fitted Ising parameters.
+#' Clinical treatment effects require external intervention evidence.
 #'
 #' @details
 #' The analysis assumes cross-sectional binary variables, independent
@@ -19,7 +17,16 @@
 #' a meaningful total score. These substantive assumptions cannot be inferred
 #' automatically from a fitted object.
 #'
-#' Permutation p values compare independently generated score distributions
+#' Exact enumeration integrates over all binary states and reports condition
+#' means and population SDs. Optional participant bootstrap refits the same
+#' exploratory Ising estimator to resampled original observations and repeats
+#' enumeration. Each refit recalculates the dose in threshold SD units.
+#' The bootstrap reports percentile intervals for directional effects, their
+#' resampling SDs, and rank frequencies among successful draws. Exact ranks
+#' share the minimum rank for effects equal to 12 decimal places. All nodes
+#' tied at a qualifying rank contribute to top-k frequencies.
+#'
+#' In Monte Carlo mode, permutation p values compare generated score distributions
 #' while holding the estimated network fixed; they do not include original
 #' network-estimation uncertainty and are not evidence about real treatment
 #' effects. Normal confidence intervals and pooled-SD Cohen's d retain their
@@ -37,8 +44,8 @@
 #'   delta) or `"aggravating"` (add the threshold delta).
 #' @param amount_of_SDs_perturbation Positive number of threshold standard
 #'   deviations used for each single-node intervention.
-#' @param n_samples Number of independently initialized Ising chains simulated
-#'   for every condition.
+#' @param n_samples Number of independently initialized Ising chains per
+#'   condition in Monte Carlo mode.
 #' @param run_moderation Whether to test the fixed-edge assumption with a
 #'   moderated graphical model before running NIRA.
 #' @param moderation_rule MGM regularization rule, `"AND"` or `"OR"`. The
@@ -52,35 +59,42 @@
 #' @param proceed_on_moderation If `FALSE`, stable moderation blocks the fixed
 #'   edge simulation. If `TRUE`, simulation continues with an explicit
 #'   assumption-violation warning.
-#' @param run_permutation Whether to run independent two-sample label
+#' @param run_permutation In Monte Carlo mode, whether to run two-sample label
 #'   permutation tests comparing every intervention with the original
 #'   condition.
 #' @param n_permutations Number of label permutations per node.
 #' @param p_adjust Multiple-testing method accepted by `stats::p.adjust()`.
-#' @param run_stability Whether to repeat the complete set of condition
-#'   simulations to estimate Monte Carlo ranking stability.
+#' @param run_stability In Monte Carlo mode, whether to repeat simulations
+#'   to estimate fixed-network ranking stability.
 #' @param stability_reps Number of Monte Carlo stability repetitions. The
 #'   default is suitable for formal analysis; 100 is intended only for
 #'   development or exploration.
 #' @param top_n Number of leading ranks used for the cumulative stability
 #'   summary. `NULL` uses all nodes.
-#' @param parallel Whether moderation resampling and stability repetitions may
-#'   use a cross-platform PSOCK cluster.
+#' @param parallel Whether moderation resampling and Monte Carlo stability
+#'   repetitions may use a cross-platform PSOCK cluster. Participant bootstrap
+#'   runs in the calling R process.
 #' @param ncores Positive number of workers. `NULL` selects a conservative
 #'   value from `parallel::detectCores()`.
 #' @param seed Non-negative integer seed. Task-specific L'Ecuyer-CMRG streams
 #'   are used so task results do not depend on worker scheduling.
-#' @param store_samples Whether to retain full binary sample matrices from the
-#'   primary original and intervention conditions. Stability repetitions never
-#'   retain binary matrices.
-#' @param engine `"literature"` calls `IsingSampler::IsingSampler()` using its
-#'   0/1 Metropolis-Hastings parameterization. `"native"` uses independently
-#'   initialized vectorized Gibbs chains with the same conditional
-#'   probabilities.
+#' @param store_samples Retain primary simulated binary samples. With
+#'   `engine = "auto"`, this requests the Monte Carlo engine.
+#' @param engine `"auto"` chooses exact enumeration when feasible and
+#'   `"literature"` otherwise. `"exact"` enumerates with Cui's (2026) equilibrium
+#'   probabilities. `"literature"` uses Metropolis-Hastings through
+#'   `IsingSampler::IsingSampler()` and `"native"` uses quickNet's Gibbs sampler.
 #' @param engine_iterations Positive number of Metropolis-Hastings or Gibbs
 #'   sweeps used to initialize each independently simulated condition. The
 #'   default of 100 matches the literature reference workflow. This is a
 #'   sensitivity control, not an automatic convergence diagnostic.
+#' @param exact_max_nodes Node limit for exact enumeration (default 20,
+#'   allowed range 2 through 24). Run time increases with the number of states
+#'   and bootstrap refits. The limit is a computational setting.
+#' @param bootstrap_reps Number of original participant-row bootstrap
+#'   repetitions (zero, the default, or at least two). Applies to exact mode
+#'   with exploratory Ising fits. Results are in `stability`, including
+#'   `stability$effect_summary` and `stability$failure_records`.
 #'
 #' @return An object of class `quicknet_nira`.
 #'
@@ -94,6 +108,11 @@
 #' NIRApost. *Advances in Methods and Practices in Psychological Science*.
 #' \doi{10.1177/25152459261452944}
 #'
+#' Cui, J. (2026). An analytical solution eliminates Monte Carlo error in
+#' intervention analysis for Ising networks: A comment on Wang et al. (2026).
+#' *Advances in Methods and Practices in Psychological Science*, 9(4), 1-3.
+#' \doi{10.1177/25152459261495514}
+#'
 #' @examples
 #' \dontrun{
 #' fit <- quickNet(binary_data, model = "ising", gamma = 0.25,
@@ -102,8 +121,8 @@
 #'   fit,
 #'   perturbation_type = "alleviating",
 #'   moderation_nboot = 1000,
-#'   n_permutations = 5000,
-#'   stability_reps = 1000,
+#'   engine = "auto",
+#'   bootstrap_reps = 200,
 #'   parallel = TRUE,
 #'   ncores = 4,
 #'   seed = 2025
@@ -134,8 +153,10 @@ NIRA <- function(fit,
                  ncores = NULL,
                  seed = 2025L,
                  store_samples = FALSE,
-                 engine = c("literature", "native"),
-                 engine_iterations = 100L) {
+                 engine = c("auto", "exact", "literature", "native"),
+                 engine_iterations = 100L,
+                 exact_max_nodes = 20L,
+                 bootstrap_reps = 0L) {
   call <- match.call()
   perturbation_type <- match.arg(perturbation_type)
   engine <- match.arg(engine)
@@ -158,16 +179,27 @@ NIRA <- function(fit,
     ncores = ncores,
     seed = seed,
     store_samples = store_samples,
-    engine = engine,
     engine_iterations = engine_iterations
   )
   parameters <- quicknet_nira_extract_parameters(fit)
+  node_names <- names(parameters$thresholds)
+  selected_engine <- quicknet_nira_select_engine(
+    engine, length(node_names), exact_max_nodes, store_samples
+  )
+  requested_engine <- engine
+  engine <- selected_engine$engine
+  exact <- identical(engine, "exact")
+  quicknet_nira_validate_bootstrap(bootstrap_reps, engine, fit$model)
+  if (engine == "literature" && !requireNamespace("IsingSampler", quietly = TRUE)) {
+    stop("engine = 'literature' requires the IsingSampler package.", call. = FALSE)
+  }
+  run_permutation <- run_permutation && !exact
+  run_stability <- run_stability && !exact
   threshold_perturbation <- quicknet_nira_threshold_perturbation(
     thresholds = parameters$thresholds,
     perturbation_type = perturbation_type,
     amount_of_SDs_perturbation = amount_of_SDs_perturbation
   )
-  node_names <- names(parameters$thresholds)
   top_n <- if (is.null(top_n)) length(node_names) else as.integer(top_n)
   if (top_n > length(node_names)) {
     stop("top_n cannot exceed the number of nodes in fit.", call. = FALSE)
@@ -182,7 +214,7 @@ NIRA <- function(fit,
   }
 
   ncores <- quicknet_nira_resolve_ncores(parallel, ncores)
-  stage_streams <- quicknet_nira_make_streams(seed, 4L)
+  stage_streams <- quicknet_nira_make_streams(seed, if (bootstrap_reps > 0L) 5L else 4L)
   rng_kind <- c("L'Ecuyer-CMRG", RNGkind()[2:3])
   analysis_warnings <- character()
   if (moderation_rule_inferred && is.null(fitted_AND) && run_moderation) {
@@ -197,21 +229,19 @@ NIRA <- function(fit,
   )
   analysis_warnings <- c(analysis_warnings, construct_warning)
   warning(construct_warning, call. = FALSE)
-  mixing_warning <- paste(
-    "Finite-iteration sampling follows the selected backend; method assumptions",
-    "and validation are documented in ?NIRA and the cited source method."
-  )
-  analysis_warnings <- c(analysis_warnings, mixing_warning)
-  analysis_warnings <- c(analysis_warnings, paste(
-    "Condition-mean intervals and permutation tests describe fixed-network",
-    "Monte Carlo results; see ?NIRA for method details."
-  ))
+  if (!exact) {
+    analysis_warnings <- c(analysis_warnings, paste(
+      "Finite-iteration sampling follows the selected backend. Condition-mean",
+      "intervals and permutation tests describe fixed-network Monte Carlo",
+      "results. See ?NIRA for method details."
+    ))
+  }
 
   settings <- list(
     perturbation_type = perturbation_type,
     amount_of_SDs_perturbation = amount_of_SDs_perturbation,
     threshold_delta = threshold_perturbation$threshold_delta,
-    n_samples = as.integer(n_samples),
+    n_samples = if (exact) NA_integer_ else as.integer(n_samples),
     run_moderation = run_moderation,
     moderation_rule = moderation_rule,
     moderation_rule_inferred = moderation_rule_inferred,
@@ -219,17 +249,22 @@ NIRA <- function(fit,
     moderation_nboot = as.integer(moderation_nboot),
     proceed_on_moderation = proceed_on_moderation,
     run_permutation = run_permutation,
-    n_permutations = as.integer(n_permutations),
+    n_permutations = if (exact) NA_integer_ else as.integer(n_permutations),
     p_adjust = p_adjust,
     run_stability = run_stability,
-    stability_reps = as.integer(stability_reps),
+    stability_reps = if (exact) NA_integer_ else as.integer(stability_reps),
     top_n = top_n,
     parallel = parallel,
     ncores = ncores,
     seed = as.integer(seed),
     store_samples = store_samples,
     engine = engine,
-    engine_iterations = as.integer(engine_iterations)
+    engine_requested = requested_engine,
+    engine_selection = selected_engine$reason,
+    engine_iterations = if (exact) NA_integer_ else as.integer(engine_iterations),
+    exact_max_nodes = as.integer(exact_max_nodes),
+    enumerated_states = NA_real_,
+    bootstrap_reps = as.integer(bootstrap_reps)
   )
   provenance <- quicknet_nira_provenance(
     fit = fit,
@@ -274,9 +309,9 @@ NIRA <- function(fit,
     fixed_edge_warning <- paste(
       "Stable moderation was detected. The fixed-edge assumption is violated;",
       if (proceed_on_moderation) {
-        "simulation is continuing only because proceed_on_moderation = TRUE."
+        "the analysis is continuing only because proceed_on_moderation = TRUE."
       } else {
-        "NIRA simulation was blocked."
+        "NIRA was blocked."
       }
     )
     analysis_warnings <- c(analysis_warnings, fixed_edge_warning)
@@ -288,7 +323,8 @@ NIRA <- function(fit,
   assumptions <- quicknet_nira_assumptions(
     run_moderation = run_moderation,
     stable_moderation = stable_moderation,
-    proceed_on_moderation = proceed_on_moderation
+    proceed_on_moderation = proceed_on_moderation,
+    exact = exact
   )
   if (identical(status, "blocked_by_moderation")) {
     return(quicknet_nira_object(
@@ -333,17 +369,21 @@ NIRA <- function(fit,
     )
   }
 
-  conditions <- quicknet_nira_run_conditions(
-    parameters = parameters,
-    perturbation_type = perturbation_type,
-    amount_of_SDs_perturbation = amount_of_SDs_perturbation,
-    n_samples = as.integer(n_samples),
-    engine = engine,
-    stage_stream = stage_streams[[2L]],
-    store_samples = store_samples,
-    n_iter = as.integer(engine_iterations)
-  )
-  settings$threshold_delta <- conditions$threshold_delta
+  conditions <- if (exact) {
+    quicknet_nira_run_exact_conditions(parameters, perturbation_type, amount_of_SDs_perturbation)
+  } else {
+    quicknet_nira_run_conditions(
+      parameters = parameters,
+      perturbation_type = perturbation_type,
+      amount_of_SDs_perturbation = amount_of_SDs_perturbation,
+      n_samples = as.integer(n_samples),
+      engine = engine,
+      stage_stream = stage_streams[[2L]],
+      store_samples = store_samples,
+      n_iter = as.integer(engine_iterations)
+    )
+  }
+  if (exact) settings$enumerated_states <- 2^length(node_names)
 
   permutation <- if (run_permutation) {
     quicknet_nira_run_permutation(
@@ -359,7 +399,9 @@ NIRA <- function(fit,
     NULL
   }
 
-  stability <- if (run_stability) {
+  stability <- if (bootstrap_reps > 0L) {
+    quicknet_nira_run_bootstrap(fit, settings, stage_streams[[5L]])
+  } else if (run_stability) {
     quicknet_nira_run_stability(
       parameters = parameters,
       perturbation_type = perturbation_type,
@@ -380,7 +422,8 @@ NIRA <- function(fit,
   rankings <- quicknet_nira_rankings(
     fit = fit,
     interventions = conditions$interventions,
-    stability = stability
+    stability = stability,
+    exact = exact
   )
   quicknet_nira_object(
     call = call,
@@ -433,7 +476,6 @@ quicknet_nira_validate_arguments <- function(fit,
                                              ncores,
                                              seed,
                                              store_samples,
-                                             engine,
                                              engine_iterations) {
   if (!inherits(fit, "quicknet_fit")) {
     stop("fit must be a quicknet_fit object.", call. = FALSE)
@@ -529,13 +571,6 @@ quicknet_nira_validate_arguments <- function(fit,
       seed > .Machine$integer.max) {
     stop(
       "seed must be a non-negative integer no larger than .Machine$integer.max.",
-      call. = FALSE
-    )
-  }
-  if (identical(engine, "literature") &&
-      !requireNamespace("IsingSampler", quietly = TRUE)) {
-    stop(
-      "engine = 'literature' requires the IsingSampler package.",
       call. = FALSE
     )
   }
@@ -718,7 +753,8 @@ quicknet_nira_extract_confirmatory_beta <- function(fit) {
 
 quicknet_nira_assumptions <- function(run_moderation,
                                       stable_moderation,
-                                      proceed_on_moderation) {
+                                      proceed_on_moderation,
+                                      exact = FALSE) {
   fixed_edge_status <- if (!run_moderation) {
     "not tested"
   } else if (stable_moderation) {
@@ -737,8 +773,9 @@ quicknet_nira_assumptions <- function(run_moderation,
       "intervention leaves the edge-weight matrix fixed",
       "nodes form a coherent construct that can be summed",
       "total score has theoretical or clinical meaning",
-      "finite-iteration simulation mixing is adequate",
-      "simulation is not a causal treatment effect",
+      if (exact) "equilibrium probabilities from the fitted Ising model" else
+        "finite-iteration simulation mixing is adequate",
+      "conditional model projection",
       "clinical use requires external intervention validation"
     ),
     status = c(
@@ -751,7 +788,8 @@ quicknet_nira_assumptions <- function(run_moderation,
       fixed_edge_status,
       "requires user assessment",
       "requires user assessment",
-      "not diagnosed automatically; assess sensitivity to engine_iterations",
+      if (exact) "specified by the fitted model" else
+        "not diagnosed automatically; assess sensitivity to engine_iterations",
       "explicit interpretation boundary",
       "required before clinical interpretation"
     ),
@@ -770,7 +808,7 @@ quicknet_nira_provenance <- function(fit,
   }
   list(
     implementation = "quickNet independent implementation from published method descriptions",
-    reference = "Wang et al. (2026), doi:10.1177/25152459261452944",
+    reference = quicknet_nira_reference(settings$engine),
     source_license = "MIT",
     model = fit$model,
     R_version = R.version.string,
@@ -800,25 +838,17 @@ quicknet_nira_provenance <- function(fit,
   )
 }
 
-quicknet_nira_rankings <- function(fit, interventions, stability) {
+quicknet_nira_rankings <- function(fit, interventions, stability, exact = FALSE) {
   nodes <- interventions$node
   out <- data.frame(
     node = nodes,
     directional_effect = interventions$directional_effect,
-    directional_effect_rank = rank(
-      -interventions$directional_effect,
-      ties.method = "min",
-      na.last = "keep"
-    ),
+    directional_effect_rank = quicknet_nira_effect_rank(interventions$directional_effect, exact),
     absolute_mean_difference = interventions$absolute_mean_difference,
-    absolute_effect_rank = rank(
-      -interventions$absolute_mean_difference,
-      ties.method = "min",
-      na.last = "keep"
-    ),
+    absolute_effect_rank = quicknet_nira_effect_rank(interventions$absolute_mean_difference, exact),
     stringsAsFactors = FALSE
   )
-  if (!is.null(stability)) {
+  if (!is.null(stability$node_summary)) {
     stability_order <- match(nodes, stability$node_summary$node)
     out$top1_stability_proportion <-
       stability$node_summary$top1_proportion[stability_order]
@@ -878,7 +908,8 @@ quicknet_nira_object <- function(call,
       stability = stability,
       rankings = rankings,
       samples = samples,
-      warnings = warnings
+      warnings = warnings,
+      references = quicknet_nira_reference(settings$engine)
     ),
     class = "quicknet_nira"
   )
@@ -896,16 +927,25 @@ print.quicknet_nira <- function(x, ...) {
     "\n",
     sep = ""
   )
+  if (identical(x$settings$engine, "exact") && !is.null(x$interventions)) {
+    cat("Enumerated states: ", format(x$settings$enumerated_states, scientific = FALSE), "\n", sep = "")
+  }
+  if (identical(x$stability$source, "participant_bootstrap")) {
+    cat("Participant bootstrap refits: ", x$stability$valid_reps, "/",
+        x$stability$requested_reps, " successful\n", sep = "")
+  }
   if (!is.null(x$interventions) && nrow(x$interventions) > 0L) {
-    best <- x$interventions[
-      which.max(x$interventions$directional_effect),
-      ,
-      drop = FALSE
-    ]
+    effects <- x$interventions$directional_effect
+    best_indices <- if (identical(x$settings$engine, "exact")) {
+      which(quicknet_nira_effect_rank(effects, exact = TRUE) == 1L)
+    } else {
+      which.max(effects)
+    }
+    best <- x$interventions[best_indices, , drop = FALSE]
     cat(
       "Largest projected directional effect: ",
-      best$node[[1L]], " (",
-      format(best$directional_effect[[1L]], digits = 5L), ")\n",
+      paste(paste0(best$node, " (", format(best$directional_effect, digits = 5L), ")"),
+            collapse = ", "), "\n",
       sep = ""
     )
   }
@@ -914,8 +954,10 @@ print.quicknet_nira <- function(x, ...) {
     cat("Warnings/interpretation boundaries:\n")
     for (message in x$warnings) cat("- ", message, "\n", sep = "")
   }
-  cat("Model-implied simulation; not a causal treatment effect.\n")
-  cat("Reference: ", quicknet_nira_reference(), "\n", sep = "")
+  cat("Effects are model projections conditional on the fitted network.\n")
+  for (reference in x$references %||% quicknet_nira_reference(x$settings$engine)) {
+    cat("Reference: ", reference, "\n", sep = "")
+  }
   invisible(x)
 }
 
@@ -929,9 +971,10 @@ summary.quicknet_nira <- function(object, ...) {
     effects = object$interventions,
     permutation = object$permutation,
     stability = if (is.null(object$stability)) NULL else object$stability$node_summary,
+    bootstrap_effects = object$stability$effect_summary,
     rankings = object$rankings,
     text = paste(quicknet_nira_comparison_notes(object), collapse = " "),
     warnings = object$warnings,
-    references = quicknet_nira_reference()
+    references = object$references %||% quicknet_nira_reference(object$settings$engine)
   )
 }

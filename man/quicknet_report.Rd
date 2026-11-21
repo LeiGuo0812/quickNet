@@ -20,8 +20,8 @@ for \code{quicknet_fit} inputs.}
 \value{
 A \code{quicknet_report} object. For \code{quicknet_nira} inputs it
   contains analysis status and settings, rounded effect, ranking,
-  permutation, stability, and moderation tables, assumptions, warnings, and
-  an explicit model-implied/non-causal interpretation boundary. For
+  permutation, stability, participant bootstrap effect, and moderation
+  tables, assumptions, warnings, and method references. For
   \code{quicknet_fit} inputs it contains model registry metadata, sample,
   estimation, fit-index, parameter, modification-index, constraint, network,
   edge, node, and model-specific tables. The analysis_sample entry distinguishes

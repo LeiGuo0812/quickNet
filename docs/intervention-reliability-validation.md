@@ -1,5 +1,73 @@
 # Virtual intervention accuracy and ranking reliability
 
+## Exact NIRA audit on 2026-11-21
+
+The exact engine uses Cui's equations 1–3. It evaluates binary states in
+blocks and reuses the baseline log weight for each single-node threshold
+shift. Within each condition, normalization uses log-weight rescaling.
+The projected directional effect is the change in the expected total
+score under a fixed edge matrix. The exact-mode output cites the method.
+[Cui (2026)](https://doi.org/10.1177/25152459261495514)
+
+### Wang's GAD-7 example
+
+The independent comparison uses the authors' public `single_gds` data
+with 2,404 complete rows and seven nodes, an AND IsingFit model with
+`gamma = 0.25`, and an aggravating shift of two threshold SDs. The
+quickNet and bootnet estimates of the graph and thresholds agree to
+numeric precision. The fit is held fixed for this comparison because
+Wang et al. reported stable moderator effects in this example.
+[Wang et al. (2026)](https://doi.org/10.1177/25152459261452944) ·
+[Pinned example data](https://github.com/kingfly51/NIRA_post/blob/6231832736df7c693b630820729f73f64c30ec92/data/single_gds.rda)
+
+A separate serial smoke check used four moderation refits on this dataset.
+It detected stable moderation and returned `blocked_by_moderation` before
+enumerating states.
+
+| Condition | Exact mean | Wang-style Monte Carlo mean | Exact directional rank |
+| --- | ---: | ---: | ---: |
+| Original | 3.37724 | 3.40360 | |
+| ASH | 4.92542 | 4.98280 | 1 |
+| RES | 4.89243 | 4.87820 | 2 |
+| UW | 4.88109 | 4.87400 | 3 |
+| TR | 4.80627 | 4.78920 | 4 |
+| IRR | 4.72860 | 4.71180 | 5 |
+| WTM | 4.70854 | 4.64660 | 6 |
+| NA | 4.62173 | 4.64500 | 7 |
+
+The exact means agree with `IsingSampler::IsingStateProb()` over all 128
+states to a tolerance of `1e-12`. The rank order matches Cui's Figure 1.
+The maximum absolute mean difference from one 5,000-chain Monte Carlo
+run per condition was 0.06194 with seed 2025 and 100 MH sweeps.
+
+The optional bootstrap resampled participant rows and re-estimated the
+exploratory Ising network using the original fit settings. Each draw
+applied its own threshold SD to define the intervention. All 200 refits
+succeeded. ASH ranked first in 179/200 draws (89.5%), RES in 14/200 (7.0%),
+and UW in 7/200 (3.5%). ASH's projected increase was 1.54818 symptoms
+with a bootstrap percentile interval of [1.33068, 1.77360]. The results
+describe sampling variability under the specified fitting procedure and
+fixed-edge intervention. Clinical effects require intervention data.
+
+To reproduce the comparison from the package directory, supply the
+public data file. The script saves aggregate results and session information.
+
+```sh
+Rscript tools/validate-nira-cui.R /path/to/single_gds.rda /path/to/audit-output 200
+```
+
+The default exact limit is 20 nodes, or 1,048,576 states. In a one-thread
+WSL timing run, a synthetic 17-node calculation took about 0.31 seconds
+and a 20-node calculation took about 0.82 seconds. These timings cover the
+point calculation, and bootstrap repeats estimation and enumeration on
+every draw. Set `bootstrap_reps` explicitly to request this work.
+
+The complete `R CMD check --no-manual` passed in WSL with R 4.5.3, including
+the help examples and 3,062 assertions. The updated NIRA README analysis
+block ran in a fresh R session, and the two READMEs have matching analysis code.
+
+## Earlier Monte Carlo and intervention audits
+
 Validation date: 2026-09-20.
 
 This audit separates numerical agreement, Monte Carlo error under a fixed

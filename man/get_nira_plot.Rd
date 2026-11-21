@@ -21,11 +21,11 @@ get_nira_plot(
 \arguments{
 \item{x}{A \code{quicknet_nira} object.}
 
-\item{type}{Plot type. \code{"effect"} shows directional intervention
-effects and adjusted-significance markers; \code{"rank"} shows one or
+\item{type}{Plot type. \code{"effect"} shows original and intervention
+means with adjusted-significance markers when available; \code{"rank"} shows one or
 more node-ranking measures; \code{"stability"} shows the cumulative
-probability of attaining each rank or better across Monte Carlo
-repetitions; and \code{"moderation"} shows moderation estimates with
+probability of attaining each rank or better across the selected
+stability repetitions; and \code{"moderation"} shows moderation estimates with
 confidence intervals.}
 
 \item{top_n}{Optional positive integer giving the maximum number of nodes or
@@ -41,15 +41,14 @@ A \code{ggplot} object. Unavailable and moderation-blocked results
 }
 \description{
 Visualize model-implied intervention effects, intervention rankings,
-Monte Carlo rank stability, or moderation estimates from a
-\code{quicknet_nira} object. If intervention simulation was blocked by
+rank stability, or moderation estimates from a
+\code{quicknet_nira} object. If the analysis was blocked by
 stable moderation, or if a requested result is unavailable, the function
 returns an explanatory \code{ggplot} information panel instead of failing.
 }
 \details{
-A star in an effect plot denotes an adjusted permutation
-  \eqn{p < .05}. Stability is Monte Carlo simulation stability, not bootstrap
-  stability. All plots carry an explicit reminder that the displayed
-  intervention results are model-implied simulations rather than causal
-  treatment effects.
+A star in a Monte Carlo effect plot denotes an adjusted permutation
+  \eqn{p < .05}. Exact-mode effect plots show conditional means and cite
+  Cui (2026). Stability plots label the source of uncertainty as participant
+  bootstrap or fixed-network Monte Carlo simulation.
 }

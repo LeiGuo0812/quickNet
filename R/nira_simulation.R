@@ -669,7 +669,30 @@ quicknet_nira_run_stability <- function(parameters,
   colnames(difference_matrix) <- node_names
   rownames(rank_matrix) <- paste0("rep_", which(valid))
   rownames(difference_matrix) <- paste0("rep_", which(valid))
+  ranks <- quicknet_nira_summarize_ranks(rank_matrix, difference_matrix, top_n, failed_reps)
 
+  list(
+    method = "Monte Carlo simulation stability; not bootstrap stability",
+    tie_method = "random ordering within ties using the task RNG stream",
+    rank_frequencies = ranks$rank_frequencies,
+    node_summary = ranks$node_summary,
+    condition_means = condition_matrix,
+    rank_matrix = rank_matrix,
+    valid_reps = valid_reps,
+    failed_reps = failed_reps,
+    failed_rep_indices = failed_rep_indices,
+    failure_records = failure_records,
+    failure_messages = failure_messages
+  )
+}
+
+quicknet_nira_summarize_ranks <- function(rank_matrix, difference_matrix, top_n, failed_reps) {
+  node_names <- colnames(rank_matrix)
+  p <- ncol(rank_matrix)
+  valid_reps <- nrow(rank_matrix)
+  if (valid_reps == 0L) {
+    return(list(rank_frequencies = NULL, node_summary = NULL))
+  }
   rank_rows <- vector("list", p * p)
   row_index <- 0L
   for (node_index in seq_len(p)) {
@@ -718,17 +741,5 @@ quicknet_nira_run_stability <- function(parameters,
   node_summary <- do.call(rbind, summary_rows)
   rownames(node_summary) <- NULL
 
-  list(
-    method = "Monte Carlo simulation stability; not bootstrap stability",
-    tie_method = "random ordering within ties using the task RNG stream",
-    rank_frequencies = rank_frequencies,
-    node_summary = node_summary,
-    condition_means = condition_matrix,
-    rank_matrix = rank_matrix,
-    valid_reps = valid_reps,
-    failed_reps = failed_reps,
-    failed_rep_indices = failed_rep_indices,
-    failure_records = failure_records,
-    failure_messages = failure_messages
-  )
+  list(rank_frequencies = rank_frequencies, node_summary = node_summary)
 }

@@ -1188,11 +1188,11 @@ print(get_perturbation_plot(ising_result, type = "rank"))
 print(get_perturbation_plot(ising_result, type = "node_change", target = "x1"))
 ```
 
-For the formal, single-network NIRA workflow described by Wang et al. (2026),
-use `NIRA()` (or `Perturbation(method = "nira")`). The implementation performs
-the moderation prerequisite, original and one-node-at-a-time threshold
-simulations, multiplicity-adjusted permutation tests, and repeated-simulation
-rank stability:
+Use `NIRA()` or `Perturbation(method = "nira")` to evaluate one threshold
+intervention per node. The default `engine = "auto"` uses Cui's exact
+enumeration up to `exact_max_nodes = 20` and Wang's Monte Carlo workflow above
+that limit. The example requests participant bootstrap to assess how refitting
+the network affects target rankings. [Cui (2026)](https://doi.org/10.1177/25152459261495514)
 
 ```r
 library(quickNet)
@@ -1210,19 +1210,16 @@ nira_result <- NIRA(
   ising_fit,
   perturbation_type = "alleviating",
   amount_of_SDs_perturbation = 2,
-  n_samples = 100,
   moderation_nboot = 5,
-  n_permutations = 99,
-  stability_reps = 5,
-  parallel = FALSE,
-  ncores = 1,
-  seed = 2025,
-  engine = "literature",
-  engine_iterations = 100
+  bootstrap_reps = 20,
+  top_n = 2,
+  seed = 2025
 )
 
 summary(nira_result)
 nira_result$rankings
+nira_result$stability$effect_summary
+nira_result$references
 quicknet_report(nira_result)
 plot(nira_result, type = "effect")
 plot(nira_result, type = "stability")
@@ -1236,17 +1233,23 @@ by the full reference. The explanation and reference are also available in
 `summary(nira_result)$text` and `$references`. To match Table 4 of
 Wang et al. (2026), use `-nira_result$interventions$raw_cohen_d`.
 
-Formal analyses should use at least 1000 moderation resamples and 1000
-stability repetitions. The default literature engine uses IsingSampler;
-`engine_iterations` can be increased for sensitivity analysis.
+This example uses small resampling budgets for demonstration. Exact mode
+reports equilibrium means and ranks. For exploratory Ising fits,
+`bootstrap_reps` resamples participants and re-estimates the network on each
+draw. Its percentile intervals apply to the projected directional effects.
+Inspect `stability$valid_reps` and `stability$failure_records` along with the
+rank frequencies. Set `engine = "literature"` for the IsingSampler workflow
+with simulated-sample permutation tests and fixed-network rank stability.
+`engine = "native"` selects the Gibbs sampler.
 
 Stable moderation blocks NIRA by default because changing a threshold while
 holding every edge fixed is then unsupported. Set
 `proceed_on_moderation = TRUE` to continue with an explicit warning.
 
 NIRA expects complete cross-sectional 0/1 data and a meaningful total score.
-Results describe simulations conditional on the fitted network. Method assumptions
-and source references are linked in the [intervention audit](docs/intervention-reliability-validation.md).
+Point estimates describe projections conditional on the fitted network.
+The audit documents the GAD-7 numerical comparison and participant bootstrap.
+[Intervention audit](docs/intervention-reliability-validation.md)
 
 ### Network Comparison
 

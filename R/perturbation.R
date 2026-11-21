@@ -44,13 +44,15 @@
 #' @param proceed_on_moderation Whether NIRA may continue after stable
 #' moderation is detected.
 #' @param run_permutation,n_permutations,p_adjust NIRA permutation settings.
-#' @param run_stability,stability_reps,top_n NIRA Monte Carlo stability
-#' settings.
+#' @param run_stability,stability_reps,top_n NIRA rank stability settings.
 #' @param parallel,ncores Cross-platform NIRA parallel settings.
 #' @param store_samples Whether NIRA retains full primary binary simulations.
-#' @param engine NIRA simulation engine.
+#' @param engine NIRA calculation engine. The default selects exact
+#'   enumeration (Cui, 2026) or Monte Carlo according to the network size.
 #' @param engine_iterations NIRA simulation sweeps per independently
 #'   initialized condition; see \code{\link{NIRA}}.
+#' @param exact_max_nodes,bootstrap_reps NIRA enumeration limit and optional
+#'   original-participant bootstrap count; see \code{\link{NIRA}}.
 #' @param config Named list of SymPerturb settings, using the Python reference
 #' names and defaults; see Details. Unknown names are rejected.
 #' @param modules Named vector assigning each symptom to a module. Full analysis
@@ -175,14 +177,16 @@ Perturbation <- function(fit,
                          parallel = FALSE,
                          ncores = NULL,
                          store_samples = FALSE,
-                         engine = c("literature", "native"),
+                         engine = c("auto", "exact", "literature", "native"),
                          engine_iterations = 100L,
                          config = list(),
                          modules = NULL,
                          anchors = NULL,
                          symptom_weights = NULL,
                          costs = NULL,
-                         bootstrap_indices = NULL) {
+                         bootstrap_indices = NULL,
+                         exact_max_nodes = 20L,
+                         bootstrap_reps = 0L) {
   if (!inherits(fit, "quicknet_fit")) {
     stop("fit must be a quicknet_fit object.", call. = FALSE)
   }
@@ -234,8 +238,10 @@ Perturbation <- function(fit,
       ncores = ncores,
       seed = if (seed_missing) 2025L else seed,
       store_samples = store_samples,
-      engine = engine,
-      engine_iterations = engine_iterations
+      engine = match.arg(engine),
+      engine_iterations = engine_iterations,
+      exact_max_nodes = exact_max_nodes,
+      bootstrap_reps = bootstrap_reps
     ))
   }
 

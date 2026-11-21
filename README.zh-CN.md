@@ -1159,10 +1159,10 @@ print(get_perturbation_plot(ising_result, type = "rank"))
 print(get_perturbation_plot(ising_result, type = "node_change", target = "x1"))
 ```
 
-若要运行 Wang 等（2026）描述的正式单网络 NIRA 工作流，请使用
-`NIRA()`（也可用 `Perturbation(method = "nira")`）。该实现依次完成
-moderation prerequisite、原始条件与逐节点阈值干预模拟、多重校正的置换
-检验，以及重复模拟的排名稳定性分析：
+用 `NIRA()` 或 `Perturbation(method = "nira")` 逐节点评估阈值干预。
+默认 `engine = "auto"` 在 `exact_max_nodes = 20` 以内使用 Cui 的精确枚举，
+超过上限用 Wang 等的蒙特卡洛流程。以下示例同时对原始受试者做 bootstrap，
+考察重新拟合网络后靶点排名如何变化。[Cui（2026）](https://doi.org/10.1177/25152459261495514)
 
 ```r
 library(quickNet)
@@ -1180,19 +1180,16 @@ nira_result <- NIRA(
   ising_fit,
   perturbation_type = "alleviating",
   amount_of_SDs_perturbation = 2,
-  n_samples = 100,
   moderation_nboot = 5,
-  n_permutations = 99,
-  stability_reps = 5,
-  parallel = FALSE,
-  ncores = 1,
-  seed = 2025,
-  engine = "literature",
-  engine_iterations = 100
+  bootstrap_reps = 20,
+  top_n = 2,
+  seed = 2025
 )
 
 summary(nira_result)
 nira_result$rankings
+nira_result$stability$effect_summary
+nira_result$references
 quicknet_report(nira_result)
 plot(nira_result, type = "effect")
 plot(nira_result, type = "stability")
@@ -1205,16 +1202,19 @@ Cohen's d 的符号约定，并在末尾列出完整参考文献题录。说明�
 也可通过 `summary(nira_result)$text` 和 `$references` 获取。若需与 Wang 等（2026）表 4
 的效应量符号一致，可使用 `-nira_result$interventions$raw_cohen_d`。
 
-正式研究建议至少使用 1000 次 moderation 重抽样和 1000 次稳定性重复。
-默认的 literature 引擎使用 IsingSampler；可增大 `engine_iterations`
-进行敏感性分析。
+示例采用少量重复来演示接口。精确模式报告稳态均值与靶点排名。
+对探索性 Ising 拟合，设置 `bootstrap_reps` 后每次重抽受试者、重新拟合网络，
+再计算方向性效应的百分位区间及排名频率。解读时可同时查看
+`stability$valid_reps` 和 `stability$failure_records`。指定
+`engine = "literature"` 可运行 IsingSampler 的模拟样本置换和固定网络排名稳定性流程，
+指定 `engine = "native"` 可使用 Gibbs 抽样。
 
 若检测到稳定 moderation，默认会阻断 NIRA，因为此时“只改变阈值、所有
 边保持固定”的假设缺少支持。设置 `proceed_on_moderation = TRUE` 可在
 明确警告下继续。
 
-NIRA 要求横断面、完整的 0/1 数据和有意义的总分，结果为给定拟合网络下的模型模拟。
-方法适用范围和源文献信息见 [虚拟干预核验](docs/intervention-reliability-validation.md)。
+NIRA 要求完整的横断面 0/1 数据和有意义的总分。效应点估计取决于拟合网络。
+GAD-7 数值对照和受试者重抽样结果见[虚拟干预核验](docs/intervention-reliability-validation.md)。
 
 ### 网络比较
 
