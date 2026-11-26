@@ -1078,7 +1078,16 @@ report$text            # Short plain-language summary
 
 ### Virtual Perturbation and Intervention Simulation
 
-Use `Perturbation()` for model-implied in silico perturbation analyses. These results are useful for hypothesis generation and candidate target screening, but they should not be interpreted as causal intervention effects.
+Use `Perturbation()` to screen candidate targets and generate hypotheses about a fitted network. The model, perturbation and outcome differ across workflows. Evidence about real-world treatment effects requires an intervention design.
+
+| Input | Method | What to inspect |
+| --- | --- | --- |
+| EBICglasso, correlation, partial correlation, or ordinal fit with original complete numeric data | `dosage`, `knockout`, `knockdown`, `edge_block`, `node_block`, `combination`, `sequence`, `symperturb` | State changes, network communication, pair increments, sequences, or the complete SymPerturb priorities |
+| EBICglasso fit with its fitted precision matrix | `ggmnira` | KL divergence and signed mean changes for nodes or constructs |
+| Ising fit | `ising_threshold` | Simulated activation changes after a specified threshold shift |
+| Ising fit and a meaningful symptom sum score | `nira`, or `NIRA()` | Projected total-score changes, target ranks and their stability |
+
+#### Continuous state and network perturbations
 
 ```r
 library(quickNet)
@@ -1106,7 +1115,7 @@ print(get_perturbation_plot(dosage, type = "dose_response"))
 print(get_perturbation_plot(dosage, type = "node_change", perturbation_id = 1))
 ```
 
-Continuous methods implement the revised SymPerturb 0.1.0 algorithms. They estimate Gaussian means and ridge-regularized covariance from `fit$data`. Topology thresholding is separate from the state covariance. Default bounds are `[0,4]`; these examples use `bounds = NULL` for their simulated unbounded continuous outcomes.
+Continuous methods implement the revised SymPerturb 0.1.0 algorithms. They estimate Gaussian means, ridge-regularized covariance and the intervention topology from `fit$data`. The edge threshold applies only to topology. Default bounds are `[0,4]`. These examples use `bounds = NULL` for their simulated unbounded continuous outcomes.
 
 The input must retain at least three participants and three finite numeric symptom columns. Both `symperturb` and `sequence` require a named `modules` mapping covering every symptom and containing at least two modules. Complete analysis and sequence optimization use the same scored candidate table. An existing character/factor `groups` vector in the fit can supply the module mapping.
 
@@ -1154,11 +1163,20 @@ State interventions update both means and covariances. `remaining_strength` spec
 
 Combinations use unit-dose `incremental_pair_value`: joint benefit minus the better single-target benefit on the same non-target set. Edge/node blocking reports relative finite-step propagation loss as `communication_block`. Sequences use beam search to optimize discounted marginal benefit minus cost. See `?Perturbation` for the complete configuration and return fields.
 
+The complete workflow combines seven utilities in the virtual perturbation
+priority score (VPPS). They cover efficacy, dose efficiency, breadth,
+cross-module reach, communication block, combination value and responsiveness.
+VPPS depends on the candidate set used to normalize the utilities.
+Use the sensitivity scenarios and participant bootstrap to assess the
+robustness of the ranking.
+
 The R implementation uses no Python runtime. Numerical regression fixtures are generated with the local Python reference. Bootstrap uses R's RNG; to compare exact bootstrap numbers across languages, supply identical one-based `bootstrap_indices`, rather than assuming equal integer seeds generate equal samples.
 
 Validation: seven reference configurations and the supplied 12-node Python example agree within numerical tolerance. The example's seven result tables have a maximum absolute difference of `6.7e-13`, including 25 shared bootstrap resamples. At the earlier SymPerturb audit revision, the full package suite passed 1,552 assertions and `R CMD check --no-manual` reported no errors, warnings, or notes. Those counts describe that historical audit, rather than the current package-test total. See the [algorithm, interface, and validation record](docs/symperturb-validation.md) for scope and reproduction commands.
 
 Reference: Zhu, Z., Yu, J., Hu, T., Yang, Z., & Wang, J. (2026). *SymPerturb converts symptom-network structure into testable intervention priorities*. arXiv:2607.28673v1; revised method specification and SymPerturb 0.1.0.
+
+#### Ising threshold perturbations and NIRA
 
 For Ising models, `ising_threshold` provides a lightweight single-chain
 threshold sensitivity analysis:
@@ -1223,6 +1241,15 @@ nira_result$references
 quicknet_report(nira_result)
 plot(nira_result, type = "effect")
 plot(nira_result, type = "stability")
+
+# Monte Carlo workflow with small demonstration budgets.
+nira_mc <- Perturbation(
+  ising_fit, method = "nira", engine = "literature",
+  n_samples = 100, n_permutations = 99, stability_reps = 5,
+  run_moderation = FALSE, top_n = 2, seed = 2025
+)
+nira_mc$permutation
+nira_mc$stability
 ```
 
 Printed results explain the actual Ising EBIC `gamma`, the quickNet Ising default
@@ -1233,7 +1260,8 @@ by the full reference. The explanation and reference are also available in
 `summary(nira_result)$text` and `$references`. To match Table 4 of
 Wang et al. (2026), use `-nira_result$interventions$raw_cohen_d`.
 
-This example uses small resampling budgets for demonstration. Exact mode
+These examples use small resampling budgets for demonstration. The Monte Carlo
+example skips the moderation screen for speed. Exact mode
 reports equilibrium means and ranks. For exploratory Ising fits,
 `bootstrap_reps` resamples participants and re-estimates the network on each
 draw. Its percentile intervals apply to the projected directional effects.
@@ -1250,6 +1278,70 @@ NIRA expects complete cross-sectional 0/1 data and a meaningful total score.
 Point estimates describe projections conditional on the fitted network.
 The audit documents the GAD-7 numerical comparison and participant bootstrap.
 [Intervention audit](docs/intervention-reliability-validation.md)
+
+#### GGMNIRA for EBICglasso networks
+
+`Perturbation(method = "ggmnira")` uses the fitted EBICglasso precision matrix
+to propagate an intercept shift through the Gaussian model at fixed
+covariance. Use a single signed `dose` on the fitted model scale.
+KL measures the magnitude of the distributional shift. Reversing the dose
+reverses the signed node changes while leaving KL unchanged.
+
+| `config$result_type` | Perturbation and outcome |
+| --- | --- |
+| `node_joint` | Shift one node and measure KL in the full network. |
+| `cross_marginal` | Shift one source node and measure marginal KL in another construct. Ranks are calculated within each ordered source–destination pair. |
+| `construct_joint` | Shift all nodes in one construct in a unit-norm direction and measure KL in the full network. A construct with `k` nodes receives an intercept shift of `dose / sqrt(k)` per node. |
+
+Supply a named `modules` mapping covering every fitted node for construct
+analyses. Select an ordered pair with `config$source_construct` and
+`config$target_construct`. Use the KL tables within their own comparison
+sets, especially when target constructs differ in dimension.
+
+```r
+library(quickNet)
+data <- mtcars[, c("mpg", "disp", "hp", "wt", "qsec", "drat")]
+fit <- quickNet(data, model = "EBICglasso", gamma = 0.5, pie = FALSE, DoNotPlot = TRUE)
+modules <- c(mpg = "road", disp = "engine", hp = "engine",
+             wt = "road", qsec = "road", drat = "engine")
+check_input(model = "perturbation", fit = fit, method = "ggmnira")
+
+node <- Perturbation(fit, method = "ggmnira", dose = -1)
+cross <- Perturbation(
+  fit, method = "ggmnira", dose = -1, modules = modules,
+  config = list(result_type = "cross_marginal",
+                source_construct = "engine", target_construct = "road"),
+  bootstrap_reps = 5, top_n = 2, seed = 2026
+)
+construct <- Perturbation(
+  fit, method = "ggmnira", dose = -1, modules = modules,
+  config = list(result_type = "construct_joint")
+)
+
+summary(node)
+summary(cross)
+summary(construct)
+cross$node_changes
+cross$rank_gaps
+cross$bootstrap$summary
+cross$bootstrap$rank_gaps
+cross$bootstrap$failures
+quicknet_report(cross)
+print(plot(cross, type = "rank"))
+print(get_perturbation_plot(
+  cross, type = "node_change", perturbation_id = cross$rankings$perturbation_id[1]
+))
+```
+
+Bootstrap resamples participant rows and refits with the original EBICglasso
+and correlation settings. Inspect the number of successful refits and failure
+records together with top-rank and top-`n` frequencies. Five refits illustrate
+the output fields. EBICglasso may warn that a dense network was selected in
+the small `mtcars` example. For figures and tables, use `ggplot2::ggsave()` with the
+returned plot, or `utils::write.csv()` with an individual report table.
+The model and validation script follow the Gaussian NIRA preprint and its
+reference implementation. [Wu et al. (2026)](https://arxiv.org/abs/2607.00915v2) ·
+[Validation script](tools/validate-ggmnira.R)
 
 ### Network Comparison
 
@@ -1279,30 +1371,6 @@ plot(plots$diff_plot)
 `paired = TRUE` follows `NetworkComparisonTest::NCT`; row i must identify the
 same participant in both inputs. Method assumptions and permutation provenance
 are recorded in `comparison$info$permutation`; see [source and validation](docs/paired-nct-validation.md).
-
-### MTD Time-Series Coupling Test
-
-`MTD.No.Smooth.Test()` uses the derivative normalization in the Shine authors'
-MATLAB implementation, without smoothing. Inference defaults to the truncated
-time-shift (TTS) test of Yuan and Shou (2024). Its author implementation requires
-an explicit truncation radius:
-
-```r
-library(quickNet)
-set.seed(1)
-series <- cbind(as.numeric(arima.sim(list(ar = 0.5), n = 160)),
-                as.numeric(arima.sim(list(ar = 0.5), n = 160)))
-mtd <- MTD.No.Smooth.Test(series, radius = 39)
-mtd$p.value
-mtd$test_coupling_mean
-```
-
-Supply complete, equally spaced observations in temporal order and choose `radius`
-in advance. `coupling_mean` describes the full series; `test_coupling_mean` describes
-the retained window. TTS uses all allowed shifts and does not take `nperm`.
-`method = "shuffle", nperm = 999` selects observation permutation.
-The source methods' stationarity/exchangeability assumptions and validation are
-linked in the [MTD record](docs/mtd-inference-validation.md).
 
 ### Export Plots and Tables
 
@@ -1351,11 +1419,9 @@ If you use `quickNet` in academic work, cite the package and the method referenc
 - Network Intervention Analysis: Blanken, T. F., van der Zweerde, T., van Straten, A., van Someren, E. J. W., Borsboom, D., & Lancee, J. (2019). Introducing Network Intervention Analysis to investigate sequential, symptom-specific treatment effects: A demonstration in co-occurring insomnia and depression. *Psychotherapy and Psychosomatics, 88*(1), 52-54. https://doi.org/10.1159/000495045
 - Simulation-based intervention target evaluation: Lunansky, G., Naberman, J., van Borkulo, C. D., Chen, C., Wang, L., & Borsboom, D. (2022). Intervening on psychopathology networks: Evaluating intervention targets through simulations. *Methods, 204*, 29-37. https://doi.org/10.1016/j.ymeth.2021.11.006
 - Single-network NIRA workflow, moderation prerequisite, permutation testing, and simulation stability: Wang, F., Wu, Y., Wu, Y., & Zhu, T. (2026). Simulation intervention for cross-sectional network models: Based on the R packages NodeIdentifyR and NIRApost. *Advances in Methods and Practices in Psychological Science*. https://doi.org/10.1177/25152459261452944
+- Gaussian NIRA: Wu, Y., Wang, F., & Liu, H. (2026). GGMNIRA as a Gaussian Graphical Model Extension of the NodeIdentifyR Algorithm for Projected Node Importance. arXiv:2607.00915v2. https://arxiv.org/abs/2607.00915v2
 - Literature-compatible Ising simulation engine: Epskamp, S. (2026). *IsingSampler: Sampling Methods and Distribution Functions for the Ising Model* (R package version 0.5.0). https://doi.org/10.32614/CRAN.package.IsingSampler
 - Interpreting centrality cautiously: Bringmann, L. F., Elmer, T., Epskamp, S., Krause, R. W., Schoch, D., Wichers, M., Wigman, J. T. W., & Snippe, E. (2019). What do centrality measures measure in psychological networks? *Journal of Abnormal Psychology, 128*(8), 892-903. https://doi.org/10.1037/abn0000446
-
-- MTD coupling: Shine, J. M., Koyejo, O., Bell, P. T., Gorgolewski, K. J., Gilat, M., & Poldrack, R. A. (2015). Estimation of dynamic functional connectivity using Multiplication of Temporal Derivatives. *NeuroImage, 122*, 399–407. https://doi.org/10.1016/j.neuroimage.2015.07.064
-- Time-series independence inference: Yuan, A. E., & Shou, W. (2024). A rigorous and versatile statistical test for correlations between stationary time series. *PLOS Biology, 22*(8), e3002758. https://doi.org/10.1371/journal.pbio.3002758
 
 ## Changelog
 
@@ -1366,8 +1432,10 @@ If you use `quickNet` in academic work, cite the package and the method referenc
 - Added longitudinal modeling interfaces: `PanelNet()` for cross-lagged panel networks and `LongitudinalNet()` for `graphicalVAR` and `mlVAR` models.
 - Added model-agnostic edge tables, node tables, network summaries, centrality helpers, and stability summaries.
 - `Perturbation()` implements SymPerturb state interventions, adjacency blocking, signed pair increments, beam-search sequences and seven-utility VPPS with separate robustness and bootstrap results.
-- `NIRA()` provides moderation gating, Ising threshold simulation,
-  adjusted permutation tests, Monte Carlo rank stability, plots, and reports.
+- `NIRA()` provides moderation gating, exact Ising threshold analysis and
+  participant bootstrap, and Monte Carlo permutation tests and rank stability.
+- `Perturbation(method = "ggmnira")` provides three KL analyses for EBICglasso
+  fits, with signed node changes and participant bootstrap rankings.
 - Perturbation plots display rankings, dose responses, node-level changes, communication blocking and sequence paths.
 - Added `NetworkPower()` / `SampleSize()` for simulation-based network sample size planning.
 - Added confirmatory, latent, SEM-panel, mixed VAR, and time-varying mixed VAR network wrappers.

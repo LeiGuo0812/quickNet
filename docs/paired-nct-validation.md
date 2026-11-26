@@ -70,7 +70,7 @@ Rscript tools/validate-paired-nct.R 300 199 ../output/audit/inference
 
 ## 整包回归
 
-2026-09-20，与 MTD 修复一并执行的安装包测试通过全部 2255 项断言，0 失败、
+2026-09-20 执行的安装包测试通过全部 2255 项断言，0 失败、
 0 测试警告、0 跳过。`R CMD check --no-manual` 为 0 错误、0 警告、0 NOTE，
 包含示例和完整测试套件；未编译 PDF 手册。
 

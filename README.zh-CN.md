@@ -1048,7 +1048,16 @@ report$text            # 简短文字摘要
 
 ### 虚拟扰动与干预模拟
 
-可以使用 `Perturbation()` 进行模型内的 in silico 虚拟扰动分析。这类结果适合用于假设生成和候选靶点筛选，但不应解释为因果干预效应。
+使用 `Perturbation()` 在拟合网络中比较候选靶点。根据数据类型及研究问题选择方法。这些模拟结果可用于形成后续研究的干预假设。
+
+| 研究问题 | 方法 | 主要结果 |
+| --- | --- | --- |
+| 连续量表上的状态变化、传播阻断与多靶点筛选 | `dosage`、`knockout`、`knockdown`、`edge_block`、`node_block`、`combination`、`sequence`、`symperturb` | 非目标改善、传播损失、组合增量、序列得分和 VPPS |
+| 二分类 Ising 网络中的固定阈值偏移 | `ising_threshold` | 节点激活概率变化 |
+| 二分类 Ising 网络中的逐节点总分效应 | `NIRA()` 或 `method = "nira"` | 总分效应、靶点排名及其稳定性 |
+| EBICglasso 高斯网络的条件均值扰动 | `ggmnira` | 联合或边际 KL 散度、带符号的均值变化和排名 |
+
+#### 连续状态与网络扰动
 
 ```r
 library(quickNet)
@@ -1112,11 +1121,11 @@ print(get_perturbation_plot(sequence, "sequence"))
 result <- Perturbation(fit, "symperturb", modules = modules, seed = 20,
   config = list(bounds = NULL, sequence_length = 2,
                 bootstrap_replicates = 5, bootstrap_top_k = 2))
-result$target_scores    # 七维原始效用、标准化效用、VPPS 和排名
-result$pair_scores     # 相对于较优单靶点的有符号增量
-result$scenario_ranks  # 13 个敏感性场景；稳健性不计入 VPPS
-result$bootstrap       # 全流程区间和进入前 k 名的概率
-result$sequence        # 束搜索保留的最终序列及其目标函数值
+result$target_scores    # Seven raw utilities, normalized utilities, VPPS and rank
+result$pair_scores     # Signed increment beyond the better single target
+result$scenario_ranks  # 13 sensitivity scenarios; robustness stays outside VPPS
+result$bootstrap       # Complete-pipeline intervals and top-k probabilities
+result$sequence        # Final beam candidates and their objective values
 quicknet_report(result)
 ```
 
@@ -1132,7 +1141,9 @@ R 实现不依赖 Python 运行环境。数值回归数据由本地 Python 参�
 
 参考文献：Zhu, Z., Yu, J., Hu, T., Yang, Z., & Wang, J. (2026). *SymPerturb converts symptom-network structure into testable intervention priorities*. arXiv:2607.28673v1；采用修订方法规范及 SymPerturb 0.1.0。
 
-对于 Ising 模型，`ising_threshold` 提供轻量的单链阈值敏感性分析：
+#### Ising 阈值扰动与 NIRA
+
+`ising_threshold` 提供单链 Gibbs 阈值敏感性分析。`NIRA()` 逐节点评估阈值变化所对应的总分效应，并提供精确枚举和蒙特卡洛模拟选项。
 
 ```r
 library(quickNet)
@@ -1193,6 +1204,15 @@ nira_result$references
 quicknet_report(nira_result)
 plot(nira_result, type = "effect")
 plot(nira_result, type = "stability")
+
+# Monte Carlo workflow with small demonstration budgets.
+nira_mc <- Perturbation(
+  ising_fit, method = "nira", engine = "literature",
+  n_samples = 100, n_permutations = 99, stability_reps = 5,
+  run_moderation = FALSE, top_n = 2, seed = 2025
+)
+nira_mc$permutation
+nira_mc$stability
 ```
 
 打印结果时，会在普通说明句中交代实际 EBIC `gamma`、quickNet 的 Ising 默认值
@@ -1202,7 +1222,8 @@ Cohen's d 的符号约定，并在末尾列出完整参考文献题录。说明�
 也可通过 `summary(nira_result)$text` 和 `$references` 获取。若需与 Wang 等（2026）表 4
 的效应量符号一致，可使用 `-nira_result$interventions$raw_cohen_d`。
 
-示例采用少量重复来演示接口。精确模式报告稳态均值与靶点排名。
+示例采用少量重复来演示接口。蒙特卡洛示例为缩短运行时间关闭调节效应检验。
+精确模式报告稳态均值与靶点排名。
 对探索性 Ising 拟合，设置 `bootstrap_reps` 后每次重抽受试者、重新拟合网络，
 再计算方向性效应的百分位区间及排名频率。解读时可同时查看
 `stability$valid_reps` 和 `stability$failure_records`。指定
@@ -1215,6 +1236,67 @@ Cohen's d 的符号约定，并在末尾列出完整参考文献题录。说明�
 
 NIRA 要求完整的横断面 0/1 数据和有意义的总分。效应点估计取决于拟合网络。
 GAD-7 数值对照和受试者重抽样结果见[虚拟干预核验](docs/intervention-reliability-validation.md)。
+
+#### EBICglasso 网络的 GGMNIRA
+
+`Perturbation(method = "ggmnira")` 使用 EBICglasso 拟合的精度矩阵，
+对节点的条件均值施加指定幅度的偏移，并计算扰动前后分布的 KL 散度。
+正负同幅度的剂量具有相同的 KL 散度。结果中的 `node_changes$mean_change`
+保留各节点带符号的均值变化。
+
+- `node_joint` 逐一扰动源节点，以全网联合分布的 KL 散度进行排序。
+- `cross_marginal` 逐一扰动源构念的节点，计算另一个构念的边际分布 KL 散度。
+  每个有序的源构念—目标构念组合分别排名。可在 `config` 中用
+  `source_construct` 和 `target_construct` 指定比较方向。
+- `construct_joint` 同时扰动同一构念内的节点，以该构念的节点数平方根
+  对每节点剂量进行缩放，再计算全网联合分布的 KL 散度。
+
+提供覆盖全部节点的 `modules` 可计算构念相关结果。`config$result_type`
+指定用于 `summary()`、绘图和排名的主要结果表。设置 `bootstrap_reps`
+后，每次重抽受试者并沿用原设置重新拟合 EBICglasso，从有效重复汇总
+靶点的中位排名、第一名频率和进入前 `top_n` 名的频率。不同构念的变量数可以不同，
+应在各自的比较集合内解释 KL。
+
+```r
+library(quickNet)
+data <- mtcars[, c("mpg", "disp", "hp", "wt", "qsec", "drat")]
+fit <- quickNet(data, model = "EBICglasso", gamma = 0.5, pie = FALSE, DoNotPlot = TRUE)
+modules <- c(mpg = "road", disp = "engine", hp = "engine",
+             wt = "road", qsec = "road", drat = "engine")
+check_input(model = "perturbation", fit = fit, method = "ggmnira")
+
+node <- Perturbation(fit, method = "ggmnira", dose = -1)
+cross <- Perturbation(
+  fit, method = "ggmnira", dose = -1, modules = modules,
+  config = list(result_type = "cross_marginal",
+                source_construct = "engine", target_construct = "road"),
+  bootstrap_reps = 5, top_n = 2, seed = 2026
+)
+construct <- Perturbation(
+  fit, method = "ggmnira", dose = -1, modules = modules,
+  config = list(result_type = "construct_joint")
+)
+
+summary(node)
+summary(cross)
+summary(construct)
+cross$node_changes
+cross$rank_gaps
+cross$bootstrap$summary
+cross$bootstrap$rank_gaps
+cross$bootstrap$failures
+quicknet_report(cross)
+print(plot(cross, type = "rank"))
+print(get_perturbation_plot(
+  cross, type = "node_change", perturbation_id = cross$rankings$perturbation_id[1]
+))
+```
+
+示例使用 5 次重拟合来展示字段。查看排名频率、相邻排名的 KL 差异时，
+同时核对 `bootstrap$n_successful` 和 `bootstrap$failures`。
+可使用 `ggplot2::ggsave()` 保存图，或用 `utils::write.csv()` 导出报告中的单张表。
+[Wu、Wang 与 Liu（2026）预印本 v2](https://arxiv.org/abs/2607.00915v2) ·
+[数值核验脚本](tools/validate-ggmnira.R)
 
 ### 网络比较
 
@@ -1244,27 +1326,6 @@ plot(plots$diff_plot)
 `paired = TRUE` 沿用 `NetworkComparisonTest::NCT`；两组第 i 行必须为同一受试者。
 方法适用条件和置换来源保存在 `comparison$info$permutation`，
 详细来源及验证见 [配对 NCT 核验](docs/paired-nct-validation.md)。
-
-### MTD 时间序列耦合检验
-
-`MTD.No.Smooth.Test()` 的耦合指标使用 Shine 等作者 MATLAB 程序的导数标准化规则，
-不做时间平滑。显著性检验默认采用 Yuan 与 Shou（2024）的截断时间位移检验（TTS），
-按作者实现要求直接指定截断半径 `radius`：
-
-```r
-library(quickNet)
-set.seed(1)
-series <- cbind(as.numeric(arima.sim(list(ar = 0.5), n = 160)),
-                as.numeric(arima.sim(list(ar = 0.5), n = 160)))
-mtd <- MTD.No.Smooth.Test(series, radius = 39)
-mtd$p.value
-mtd$test_coupling_mean
-```
-
-输入须为等间隔、按时间排序的一对完整序列，并事先指定 `radius`。
-`coupling_mean` 描述完整序列，`test_coupling_mean` 对应截断区间；
-TTS 使用全部位移，不接收 `nperm`。`method = "shuffle", nperm = 999` 选择观测置换。
-源方法的平稳性／可交换性要求与验证记录见 [MTD 核验](docs/mtd-inference-validation.md)。
 
 ### 导出图和表
 
@@ -1313,11 +1374,11 @@ cat(readLines(file.path(export_dir, "report.txt")), sep = "\n")
 - Network Intervention Analysis：Blanken, T. F., van der Zweerde, T., van Straten, A., van Someren, E. J. W., Borsboom, D., & Lancee, J. (2019). Introducing Network Intervention Analysis to investigate sequential, symptom-specific treatment effects: A demonstration in co-occurring insomnia and depression. *Psychotherapy and Psychosomatics, 88*(1), 52-54. https://doi.org/10.1159/000495045
 - 基于模拟的干预靶点评估：Lunansky, G., Naberman, J., van Borkulo, C. D., Chen, C., Wang, L., & Borsboom, D. (2022). Intervening on psychopathology networks: Evaluating intervention targets through simulations. *Methods, 204*, 29-37. https://doi.org/10.1016/j.ymeth.2021.11.006
 - 单网络 NIRA、moderation prerequisite、置换检验和模拟稳定性：Wang, F., Wu, Y., Wu, Y., & Zhu, T. (2026). Simulation intervention for cross-sectional network models: Based on the R packages NodeIdentifyR and NIRApost. *Advances in Methods and Practices in Psychological Science*. https://doi.org/10.1177/25152459261452944
+- Ising NIRA 精确枚举方法见 [Cui（2026）](https://doi.org/10.1177/25152459261495514)。
+- GGMNIRA 条件均值扰动见 Wu, Y., Wang, F., & Liu, H. (2026). *GGMNIRA as a Gaussian graphical model extension of the NodeIdentifyR algorithm for projected node importance*. [arXiv:2607.00915v2](https://arxiv.org/abs/2607.00915v2)
 - 文献兼容 Ising 模拟引擎：Epskamp, S. (2026). *IsingSampler: Sampling Methods and Distribution Functions for the Ising Model*（R package version 0.5.0）。https://doi.org/10.32614/CRAN.package.IsingSampler
 - 中心性解释的谨慎边界：Bringmann, L. F., Elmer, T., Epskamp, S., Krause, R. W., Schoch, D., Wichers, M., Wigman, J. T. W., & Snippe, E. (2019). What do centrality measures measure in psychological networks? *Journal of Abnormal Psychology, 128*(8), 892-903. https://doi.org/10.1037/abn0000446
 
-- MTD 耦合指标：Shine, J. M., Koyejo, O., Bell, P. T., Gorgolewski, K. J., Gilat, M., & Poldrack, R. A. (2015). Estimation of dynamic functional connectivity using Multiplication of Temporal Derivatives. *NeuroImage, 122*, 399–407. https://doi.org/10.1016/j.neuroimage.2015.07.064
-- 时间序列独立性检验：Yuan, A. E., & Shou, W. (2024). A rigorous and versatile statistical test for correlations between stationary time series. *PLOS Biology, 22*(8), e3002758. https://doi.org/10.1371/journal.pbio.3002758
 
 ## 版本更新
 
@@ -1328,8 +1389,10 @@ cat(readLines(file.path(export_dir, "report.txt")), sep = "\n")
 - 新增纵向网络接口：`PanelNet()` 用于横滞后面板网络，`LongitudinalNet()` 用于 `graphicalVAR` 和 `mlVAR` 模型。
 - 新增模型通用的边表、节点表、网络摘要、中心性辅助结果和稳定性汇总。
 - `Perturbation()` 实现 SymPerturb 状态干预、邻接边阻断、有符号组合增量、束搜索序列和七维 VPPS，并单独报告稳健性及 bootstrap 结果。
-- `NIRA()` 支持 moderation gate、Ising 阈值模拟、多重校正置换
-  检验、Monte Carlo 排名稳定性、绘图和报告。
+- `NIRA()` 支持调节检验、Ising 阈值精确枚举与蒙特卡洛模拟，以及受试者
+  bootstrap、排名稳定性、绘图和报告。
+- `Perturbation(method = "ggmnira")` 支持 EBICglasso 节点与构念的条件均值
+  扰动、带符号的节点均值变化、KL 排名和受试者 bootstrap。
 - 扰动绘图支持排名、剂量响应、节点变化、通信阻断和序列路径。
 - 新增 `NetworkPower()` / `SampleSize()`，用于基于模拟的网络样本量规划。
 - 新增验证性网络、潜变量网络、SEM 面板网络、mixed VAR 和 time-varying mixed VAR 封装接口。

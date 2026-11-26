@@ -1,6 +1,6 @@
 # 重抽样、置换与失败处理核验
 
-本核验覆盖横断面行 bootstrap、纵向参与者整簇 bootstrap、独立组 NCT 的统计量及多重校正、Mantel 节点置换，以及失败和未定义统计量的分母。此前配对 NCT、MTD 与 NetworkPower 的模拟记录分别保留在各自的验证文档，本轮未重复那些完整模拟。
+本核验覆盖横断面行 bootstrap、纵向参与者整簇 bootstrap、独立组 NCT 的统计量及多重校正、Mantel 节点置换，以及失败和未定义统计量的分母。此前配对 NCT 与 NetworkPower 的模拟记录分别保留在各自的验证文档，本轮未重复那些完整模拟。
 
 运行 `Rscript tools/validate-resampling.R` 可复现本轮检查；也可分别运行 `parity`、`row`、`cluster`、`cluster_ols`、`nct_continuous`、`nct_binary`；OLS 部分依赖已生成的 CLPN 数据。输出默认保存到工作区的 `output/audit/resampling/`，包括源软件数值比较、逐数据集覆盖情况、原始数据和区间 RDS、失败原因与运行环境。模拟采用固定种子；完整运行需要数分钟。`tests/testthat/test-resampling-validation.R` 另外提供确定性的公式、边界和失败回归检查。
 

@@ -111,16 +111,6 @@ test_that("MGM signs and every requested lag are retained", {
   expect_match(paste(invalid_dynamic$errors, collapse = " "), "missing")
 })
 
-test_that("negative MTD coupling uses an absolute two-sided permutation tail", {
-  set.seed(123)
-  trajectory <- cumsum(rep(c(1, 2, 4, 3), 5))
-  result <- MTD.No.Smooth.Test(cbind(trajectory, -trajectory), nperm = 199, method = "shuffle")
-
-  expect_lt(result$coupling_mean, 0)
-  expect_lt(result$p.value, 0.05)
-  expect_error(MTD.No.Smooth.Test(cbind(1:20, 1), radius = 4), "nonzero")
-})
-
 test_that("selected-variable validation does not subset missing columns prematurely", {
   data <- data.frame(
     id = seq_len(10),

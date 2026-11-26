@@ -1,22 +1,3 @@
-test_that("MTD matches the temporal-derivative normalization in Shine Eq. 2", {
-  set.seed(712)
-  x <- cbind(cumsum(rnorm(40)), cumsum(rnorm(40)))
-  derivative <- apply(x, 2, diff)
-  normalized <- sweep(derivative, 2, apply(derivative, 2, sd), "/")
-  expected <- normalized[, 1] * normalized[, 2]
-  set.seed(713)
-  result <- MTD.No.Smooth.Test(x, nperm = 19, method = "shuffle")
-  expect_equal(result$coupling[, 1, 2], unname(expected))
-  expect_equal(result$coupling_mean, mean(expected))
-  set.seed(713)
-  null_values <- replicate(19, {
-    d <- diff(sample(x[, 2]))
-    mean(normalized[, 1] * d / sd(d))
-  })
-  expect_equal(result$p.value, (1 + sum(abs(null_values) >= abs(mean(expected)))) / 20)
-  expect_error(MTD.No.Smooth.Test(cbind(1:20, (1:20)^2), radius = 4), "temporal derivatives")
-})
-
 test_that("powerly boundary fallback is not reported as a successful recommendation", {
   backend <- list(recommendation = c(`50%` = 150),
     step_2 = list(interpolation = list(x = 50:150, fitted = rep(0, 101))),

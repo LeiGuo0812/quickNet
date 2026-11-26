@@ -91,9 +91,7 @@ not a claim that an unresolved expression is an effective fitted value.
 - `Bridge()` inherits normalize FALSE. `netCor()` inherits 999 permutations,
   graph FALSE and a two-sided alternative from `ape::mantel.test`.
 - Centrality uses the source calculation defaults; plot scaling and additional
-  standardized display columns are output conventions. MTD uses the Shine
-  authors' sample-SD normalization and the Yuan--Shou TTS inference procedure
-  with an explicit radius; see [inference validation](mtd-inference-validation.md).
+  standardized display columns are output conventions.
   Native sample-size planning preserves each backend's controls and recovery
   definitions; see [native planning and validation](native-network-power.md).
 - quiet/progress controls affect presentation. They do not redefine statistical

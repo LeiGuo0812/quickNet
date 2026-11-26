@@ -1,5 +1,29 @@
 # Virtual intervention accuracy and ranking reliability
 
+## GGMNIRA for fitted Gaussian networks
+
+`Perturbation(fit, method = "ggmnira")` uses the fitted EBICglasso precision
+matrix and keeps covariance fixed. It supports joint KL for single nodes,
+marginal KL for directed source and target construct pairs, and joint KL for
+simultaneous shifts of all nodes in a construct. It reports signed mean
+changes on the fitted scale alongside unsigned KL. [Wu, Wang, and Liu (2026), v2](https://arxiv.org/abs/2607.00915v2)
+
+On the authors’ 745-participant, eight-item Rest Intolerance data, a unit
+shift placed NF2 first for full-network KL (7.88503). All three analyses
+matched the reference ranking. quickNet averages the fitted precision matrix
+with its transpose before solving. With the same symmetric matrix in both
+implementations, the maximum absolute KL difference was below `2e-14`.
+
+Five participant resamples with `cor_auto`, `gamma = 0`, and seed `2026`
+reproduced the KL values from independent refits of the same rows within
+`2e-14`. These draws check estimation settings and numerical reproducibility.
+To repeat the comparison, check out the [authors’ pinned implementation](https://github.com/ywu6888/GGMNIRA/tree/9b3583a2e0f7af0422ea9291fd7060e2749264cb)
+and run the validator from the package root.
+
+```sh
+Rscript --vanilla tools/validate-ggmnira.R /path/to/GGMNIRA
+```
+
 ## Exact NIRA audit on 2026-11-21
 
 The exact engine uses Cui's equations 1–3. It evaluates binary states in

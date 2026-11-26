@@ -13,6 +13,11 @@ powerly recommendation using new simulations. Every block defines its own
 assumed network, and the validator retains `quicknet_power_validation` objects
 alongside planning results for report checks and saved artifacts.
 
+The virtual perturbation examples cover continuous state and topology methods,
+SymPerturb, Ising threshold perturbation and NIRA, and GGMNIRA. The runner
+checks finite GGMNIRA KL scores and signed mean changes, verifies the method
+citation, and saves the associated result objects for inspection.
+
 ## Running the documented examples
 
 From the package root, run both languages:
@@ -75,6 +80,10 @@ from the earlier sequential-run artifacts. The compatibility CI invokes the same
 validator for both languages in each complete dependency job.
 
 ## Independent execution record
+
+On 2026-11-26, WSL with R 4.5.3 executed all 37 analysis blocks in each
+language successfully. Blocks 31–35 cover the virtual perturbation workflows.
+The separate package test run passed all 3,024 assertions.
 
 On 2026-09-20, each final README contained 36 analysis blocks and two excluded
 installation blocks. The following final records passed:

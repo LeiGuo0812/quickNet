@@ -148,12 +148,19 @@ local({
       if (length(fit_names)) saveRDS(mget(fit_names, .GlobalEnv), file.path(output, "fitted-models.rds"), compress = "xz")
       result_names <- Filter(function(name) {
         value <- get(name, .GlobalEnv)
-        inherits(value, c("quicknet_nira", "quicknet_power", "quicknet_power_validation", "quicknet_perturbation"))
+        inherits(value, c("quicknet_nira", "quicknet_ggmnira", "quicknet_power",
+                          "quicknet_power_validation", "quicknet_perturbation"))
       }, objects)
       record$results <- lapply(result_names, function(name) {
         value <- get(name, .GlobalEnv)
         report <- quickNet::quicknet_report(value)
         stopifnot(is.list(report), length(report$text) > 0L)
+        if (inherits(value, "quicknet_ggmnira")) {
+          stopifnot(nrow(report$rankings) > 0L, all(is.finite(report$rankings$KL)),
+                    nrow(report$node_changes) > 0L,
+                    all(is.finite(report$node_changes$mean_change)),
+                    any(grepl("arXiv:2607.00915v2", report$references, fixed = TRUE)))
+        }
         list(object = name, class = class(value), status = value$status %||% NULL)
       })
       if (length(result_names)) saveRDS(mget(result_names, .GlobalEnv), file.path(output, "analysis-results.rds"), compress = "xz")

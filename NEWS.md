@@ -1,5 +1,14 @@
 # quickNet 0.0.0.9000
 
+## Virtual perturbation documentation
+
+- The English and Chinese guides now cover every `Perturbation()` method,
+  including standalone examples for SymPerturb, Ising threshold perturbation,
+  Ising NIRA, and the three GGMNIRA analyses. The examples demonstrate how to
+  inspect rankings, visualize effects, and extract reporting tables.
+- Removed the standalone time-series coupling test, its export, and its
+  dedicated help, examples, and validation files.
+
 ## GGMNIRA for EBICglasso networks
 
 - `Perturbation(method = "ggmnira")` calculates the joint KL for single-node
@@ -137,16 +146,8 @@
   details. Participant row positions are retained during swaps. Paired binary
   inputs satisfy the same category-count restriction as their conditional
   permutation samples.
-- MTD coupling uses the sample-SD normalization in the Shine authors' MATLAB
-  implementation. Its default inference is the Yuan--Shou truncated time-shift
-  test, with an explicitly supplied `radius`, every allowed shift, and the
-  published finite-sample bound. Outputs distinguish the full-series mean
-  from the central-window statistic and state the stationarity assumption.
-  `method = "shuffle"` explicitly selects raw-observation permutation and
-  accepts `nperm`; this option requires exchangeable observations.
 - Validation includes official NCT numerical comparisons, independent paired
-  swap enumeration, author-generated TTS reference fixtures and reproducible
-  null simulations for paired data and autocorrelated time series.
+  swap enumeration, and reproducible null simulations for paired data.
 
 ## Model parameters
 
