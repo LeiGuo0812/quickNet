@@ -1,5 +1,31 @@
 # quickNet 0.0.0.9000
 
+## GGMNIRA for EBICglasso networks
+
+- `Perturbation(method = "ggmnira")` calculates the joint KL for single-node
+  and whole-construct shifts and the marginal KL for cross-construct shifts.
+  It reports signed changes in model-implied means alongside KL rankings.
+  `summary()`, `plot()`, and `quicknet_report()` support the new results.
+  The implementation follows equations 9–16 and Section 4 of Wu, Y., Wang, F.,
+  and Liu, H. (2026), *GGMNIRA as a Gaussian Graphical Model Extension of the
+  NodeIdentifyR Algorithm for Projected Node Importance*.
+  [arXiv:2607.00915v2](https://arxiv.org/abs/2607.00915v2)
+- Participant bootstrap preserves the original EBICglasso and correlation
+  settings. It reports rank frequencies, gaps between the first two KL values,
+  and failed refits.
+- On the authors' Rest Intolerance data (745 participants, eight items), a
+  unit shift ranked NF2 first for full-network KL (7.88503). All three analyses
+  matched the rankings from the authors' implementation at commit `9b3583a`.
+  quickNet averages the fitted precision matrix with its transpose before
+  calculation. With a shared symmetric matrix, the maximum absolute KL
+  difference across the three analyses was below `2e-14`.
+- All five participant bootstrap refits succeeded with `cor_auto`, `gamma = 0`,
+  and seed `2026`. The cross-construct KL values agreed with independent refits
+  of the same resampled rows within `2e-14`. Changing either the gamma or the
+  correlation method changed the fitted precision matrix in the comparison.
+  These resamples verify the refit settings and calculations.
+  [Reproducible check](tools/validate-ggmnira.R)
+
 ## Exact NIRA for binary Ising networks
 
 - `NIRA()` and `Perturbation(method = "nira")` now compute exact equilibrium

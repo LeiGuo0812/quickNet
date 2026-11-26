@@ -9,11 +9,13 @@ get_perturbation_plot(
   type = c("auto", "rank", "dose_response", "node_change", "edge_block", "sequence"),
   top_n = 20,
   target = NULL,
-  perturbation_id = NULL
+  perturbation_id = NULL,
+  target_construct = NULL,
+  source_construct = NULL
 )
 }
 \arguments{
-\item{perturbation}{A \code{quicknet_perturbation} object.}
+\item{perturbation}{A \code{quicknet_perturbation} or \code{quicknet_ggmnira} object.}
 
 \item{type}{Plot type. \code{"auto"} selects a sensible default from the
 perturbation method. Supported values are \code{"rank"},
@@ -26,8 +28,16 @@ perturbation method. Supported values are \code{"rank"},
 node-level plots. When the target has several conditions, the first is shown;
 use \code{perturbation_id} to select a particular dose or condition.}
 
-\item{perturbation_id}{Optional numeric perturbation id used to select one
-perturbation for node-level plots.}
+\item{perturbation_id}{Optional perturbation ID used to select one
+perturbation for node-level plots. Use the character ID from GGMNIRA
+results or the numeric ID from other perturbation results.}
+
+\item{target_construct}{Optional destination construct for GGMNIRA
+cross-marginal results. GGMNIRA supports \code{"auto"}, \code{"rank"}, and
+\code{"node_change"}. Its rank plot shows up to \code{top_n} per ordered pair,
+and its node-change plot requires a unique perturbation selection.}
+
+\item{source_construct}{Optional source construct for GGMNIRA cross-marginal results.}
 }
 \value{
 A \code{ggplot} object. Plots summarize model-implied in silico

@@ -1,6 +1,6 @@
 #' Extract report-ready model information
 #'
-#' @param fit A \code{quicknet_nira}, \code{quicknet_fit},
+#' @param fit A \code{quicknet_nira}, \code{quicknet_ggmnira}, \code{quicknet_fit},
 #'   \code{quicknet_perturbation}, \code{quicknet_power}, or
 #'   \code{quicknet_power_validation} object.
 #' @param digits Number of digits used in plain-text summaries and in NIRA or
@@ -19,12 +19,17 @@
 #'   backend sample counts; diagnostics and backend_warnings retain known fit
 #'   failures or source warnings. Missing convergence evidence is marked unknown.
 #'   For
-#'   \code{quicknet_perturbation} inputs it contains perturbation settings,
+#'   \code{quicknet_ggmnira} inputs it contains KL tables, model-implied mean
+#'   changes, rank gaps, bootstrap results if available, and method references.
+#'   For \code{quicknet_perturbation} inputs it contains perturbation settings,
 #'   metrics, rankings, and a short text summary. For \code{quicknet_power}
 #'   inputs it contains design settings, simulation summaries, and sample-size
 #'   recommendations.
 #' @export
 quicknet_report <- function(fit, digits = 3, threshold = 1e-10) {
+  if (inherits(fit, "quicknet_ggmnira")) {
+    return(quicknet_report_ggmnira(fit))
+  }
   if (inherits(fit, "quicknet_nira")) {
     return(quicknet_report_nira(fit, digits = digits))
   }
@@ -37,7 +42,7 @@ quicknet_report <- function(fit, digits = 3, threshold = 1e-10) {
   if (!inherits(fit, "quicknet_fit")) {
     stop(
       paste(
-        "fit must be a quicknet_nira, quicknet_fit,",
+        "fit must be a quicknet_nira, quicknet_ggmnira, quicknet_fit,",
         "quicknet_perturbation, quicknet_power, or quicknet_power_validation object."
       ),
       call. = FALSE

@@ -5,13 +5,16 @@
 #' \code{"dosage"}, \code{"knockout"}, \code{"knockdown"},
 #' \code{"edge_block"}, \code{"node_block"}, \code{"combination"},
 #' \code{"sequence"}, and the complete seven-utility \code{"symperturb"} workflow.
+#' EBICglasso fits also support \code{"ggmnira"}.
 #' Ising networks support \code{"ising_threshold"} and the formal
 #' \code{"nira"} workflow.
 #' @param targets Candidate node names. If \code{NULL}, all nodes are considered.
 #' State methods also accept a list of jointly intervened target sets.
+#' For GGMNIRA's \code{"construct_joint"} mode, these are construct names.
 #' @param dose State intervention fractions in [0,1]. Explicit values override
 #' \code{config$dose_grid} for dosage and full analysis. Knockout, combination,
 #' and sequence use unit dose. Knockdown accepts one or more fractions.
+#' GGMNIRA uses one signed finite intercept shift, with a default of 1.
 #' @param remaining_strength For knockdown, an alternative to \code{dose}:
 #' retained target location/scale fraction, so alpha = 1 - remaining_strength.
 #' Supply either dose or remaining_strength.
@@ -30,6 +33,7 @@
 #' @param seed Random seed. Explicitly supplied values override
 #' \code{config$random_seed} for continuous analysis; its reference default is
 #' 20260727. Ising threshold simulation defaults to 20260502; NIRA defaults to 2025.
+#' GGMNIRA participant bootstrap defaults to 20260502.
 #' @param pulse_values,spillover_nodes Must be NULL for continuous methods.
 #' Communication blocking uses the finite-step adjacency propagation functional.
 #' @param threshold Explicitly supplied values override
@@ -45,6 +49,8 @@
 #' moderation is detected.
 #' @param run_permutation,n_permutations,p_adjust NIRA permutation settings.
 #' @param run_stability,stability_reps,top_n NIRA rank stability settings.
+#' For GGMNIRA, \code{top_n} controls the reported top-rank frequency and
+#' defaults to 3.
 #' @param parallel,ncores Cross-platform NIRA parallel settings.
 #' @param store_samples Whether NIRA retains full primary binary simulations.
 #' @param engine NIRA calculation engine. The default selects exact
@@ -53,13 +59,17 @@
 #'   initialized condition; see \code{\link{NIRA}}.
 #' @param exact_max_nodes,bootstrap_reps NIRA enumeration limit and optional
 #'   original-participant bootstrap count; see \code{\link{NIRA}}.
+#'   GGMNIRA also uses \code{bootstrap_reps} for participant refits, with 0
+#'   disabling bootstrap and a minimum of 2 when enabled.
 #' @param config Named list of SymPerturb settings, using the Python reference
-#' names and defaults; see Details. Unknown names are rejected.
+#' names and defaults, or GGMNIRA settings described below. Unknown names are rejected.
 #' @param modules Named vector assigning each symptom to a module. Full analysis
 #' and sequence optimization require at least two modules (sequence pool ordering
 #' uses the same scored candidate table as the full reference analysis).
 #' A character/factor \code{groups} vector from
 #' the original fit can also supply this mapping.
+#' GGMNIRA construct analyses accept a named list of node sets or a named
+#' node-to-construct vector covering every fitted node exactly once.
 #' @param anchors Named numeric vector of target anchors; unspecified nodes use 0.
 #' @param symptom_weights Named non-negative outcome weights; unspecified nodes
 #' use 1. An outcome set with zero total weight uses its unweighted mean.
@@ -70,6 +80,34 @@
 #' reproduce precisely the same resamples across languages.
 #'
 #' @details
+#' \strong{GGMNIRA} follows Wu, Wang and Liu (2026), equations 9--16 and Section 4.
+#' It uses the fitted EBICglasso precision matrix averaged with its transpose
+#' to remove numerical asymmetry. Shifts apply to the intercepts of the Gaussian
+#' conditional mean equations. The covariance stays fixed. For ordinal data,
+#' the interpretation is on the latent Gaussian scale when the GGM was fitted
+#' using polychoric correlations.
+#'
+#' Use \code{config = list(result_type = ...)} to select:
+#' \describe{
+#'   \item{\code{"node_joint"}}{Single-node perturbations evaluated on the whole
+#'   joint network. This is the default. The table includes conditional
+#'   predictability computed from the same fitted GGM.}
+#'   \item{\code{"cross_marginal"}}{Single-node perturbations evaluated on a
+#'   different construct's marginal distribution. Rankings are computed within
+#'   each ordered source and target construct pair. Optional
+#'   \code{config$source_construct} and \code{config$target_construct} select pairs.}
+#'   \item{\code{"construct_joint"}}{Simultaneous perturbation of a construct's
+#'   nodes, using \code{dose / sqrt(size)} per node. Effects are evaluated on
+#'   the full joint network.}
+#' }
+#' The KL score gives magnitude. \code{node_changes} gives signed changes for
+#' the selected analysis. Positive and negative doses of the same magnitude
+#' yield the same KL. With \code{bootstrap_reps}, participant rows are sampled
+#' with replacement and each network is refitted with its original estimation
+#' settings. Bootstrap tables report rank frequencies among successful refits,
+#' the KL gap between the first two candidates, and any failed refits.
+#' Rankings share the lowest rank for ties at 12 significant digits.
+#'
 #' Continuous methods re-estimate a Gaussian network from the original finite
 #' numeric participant data in \code{fit$data}, using sample covariance plus
 #' ridge times its diagonal. The fitted quickNet graph is not the state model.
@@ -116,7 +154,9 @@
 #' benefit minus cost, and does not identify biological time ordering.
 #'
 #' @return A \code{quicknet_perturbation} object, or a
-#' \code{quicknet_nira} object for \code{method = "nira"}. Results are
+#' \code{quicknet_nira} object for \code{method = "nira"}. GGMNIRA returns a
+#' \code{quicknet_ggmnira} object with KL tables, rankings, signed node changes,
+#' optional bootstrap results, and a citation. Results are
 #' model-implied in silico simulations and should not be interpreted as causal
 #' intervention effects. Continuous results include \code{network},
 #' \code{network_edges}, \code{metadata}, \code{baseline}, \code{metrics},
@@ -135,6 +175,10 @@
 #' @references Zhu, Z., Yu, J., Hu, T., Yang, Z., and Wang, J. (2026).
 #' SymPerturb converts symptom-network structure into testable intervention
 #' priorities. arXiv:2607.28673v1. Revised method specification and SymPerturb 0.1.0.
+#'
+#' Wu, Y., Wang, F., and Liu, H. (2026). GGMNIRA as a Gaussian Graphical Model
+#' Extension of the NodeIdentifyR Algorithm for Projected Node Importance.
+#' arXiv:2607.00915v2. \url{https://arxiv.org/abs/2607.00915v2}
 #' @examples
 #' fit <- quickNet(mtcars[, 1:5], model = "correlation", pie = FALSE,
 #'                 DoNotPlot = TRUE)
@@ -144,9 +188,15 @@
 #' result <- Perturbation(fit, "symperturb", modules = modules,
 #'                       config = list(bounds = NULL, run_robustness_scenarios = FALSE))
 #' summary(result)
+#'
+#' ggm <- EBICglassoNet(mtcars[, c("mpg", "disp", "hp", "wt")])
+#' modules <- list(performance = "mpg", engine = c("disp", "hp", "wt"))
+#' bridge <- Perturbation(ggm, method = "ggmnira", dose = -1, modules = modules,
+#'   config = list(result_type = "cross_marginal", target_construct = "performance"))
+#' summary(bridge)
 #' @export
 Perturbation <- function(fit,
-                         method = c("dosage", "knockout", "knockdown", "edge_block", "combination", "sequence", "ising_threshold", "nira", "node_block", "symperturb"),
+                         method = c("dosage", "knockout", "knockdown", "edge_block", "combination", "sequence", "ising_threshold", "nira", "node_block", "symperturb", "ggmnira"),
                          targets = NULL,
                          dose = c(0, 0.10, 0.25, 0.50, 0.75, 1.00),
                          remaining_strength = 0.50,
@@ -198,6 +248,17 @@ Perturbation <- function(fit,
     match.arg(method)
   }
   quicknet_validate_input(fit = fit, model = "perturbation", method = method)
+
+  if (method == "ggmnira") {
+    if (!is.null(bootstrap_indices)) {
+      stop("bootstrap_indices is only used by method = 'symperturb'.", call. = FALSE)
+    }
+    return(quicknet_ggmnira(
+      fit = fit, dose = if (missing(dose)) 1 else dose, targets = targets,
+      modules = modules, config = config, bootstrap_reps = bootstrap_reps,
+      top_n = top_n, seed = seed
+    ))
+  }
 
   if (method == "ising_threshold") {
     return(quicknet_perturb_ising(
@@ -284,7 +345,7 @@ summary.quicknet_perturbation <- function(object, ...) {
 
 #' Plot virtual perturbation results
 #'
-#' @param perturbation A \code{quicknet_perturbation} object.
+#' @param perturbation A \code{quicknet_perturbation} or \code{quicknet_ggmnira} object.
 #' @param type Plot type. \code{"auto"} selects a sensible default from the
 #' perturbation method. Supported values are \code{"rank"},
 #' \code{"dose_response"}, \code{"node_change"}, \code{"edge_block"}, and
@@ -293,9 +354,15 @@ summary.quicknet_perturbation <- function(object, ...) {
 #' @param target Optional target label used to select one perturbation for
 #' node-level plots. When the target has several conditions, the first is shown;
 #' use \code{perturbation_id} to select a particular dose or condition.
-#' @param perturbation_id Optional numeric perturbation id used to select one
-#' perturbation for node-level plots.
+#' @param perturbation_id Optional perturbation ID used to select one
+#'   perturbation for node-level plots. Use the character ID from GGMNIRA
+#'   results or the numeric ID from other perturbation results.
 #'
+#' @param target_construct Optional destination construct for GGMNIRA
+#'   cross-marginal results. GGMNIRA supports \code{"auto"}, \code{"rank"}, and
+#'   \code{"node_change"}. Its rank plot shows up to \code{top_n} per ordered pair,
+#'   and its node-change plot requires a unique perturbation selection.
+#' @param source_construct Optional source construct for GGMNIRA cross-marginal results.
 #' @return A \code{ggplot} object. Plots summarize model-implied in silico
 #' perturbation results and should not be interpreted as causal intervention
 #' effects.
@@ -304,9 +371,19 @@ get_perturbation_plot <- function(perturbation,
                                   type = c("auto", "rank", "dose_response", "node_change", "edge_block", "sequence"),
                                   top_n = 20,
                                   target = NULL,
-                                  perturbation_id = NULL) {
+                                  perturbation_id = NULL,
+                                  target_construct = NULL,
+                                  source_construct = NULL) {
+  if (inherits(perturbation, "quicknet_ggmnira")) {
+    return(plot.quicknet_ggmnira(perturbation, type = match.arg(type), top_n = top_n,
+                                target = target, perturbation_id = perturbation_id,
+                                target_construct = target_construct, source_construct = source_construct))
+  }
   if (!inherits(perturbation, "quicknet_perturbation")) {
-    stop("perturbation must be a quicknet_perturbation object.", call. = FALSE)
+    stop("perturbation must be a quicknet_perturbation or quicknet_ggmnira object.", call. = FALSE)
+  }
+  if (!is.null(target_construct) || !is.null(source_construct)) {
+    stop("Construct selectors are only available for GGMNIRA results.", call. = FALSE)
   }
   type <- match.arg(type)
   if (!quicknet_is_positive_integer(top_n)) {

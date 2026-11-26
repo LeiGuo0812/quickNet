@@ -812,6 +812,13 @@ quicknet_check_perturbation <- function(args) {
     if (length(method) != 1L || is.na(method) || !method %in% allowed) {
       return(list(errors = "Unknown perturbation method.", warnings = warnings))
     }
+    if (method == "ggmnira") {
+      errors <- tryCatch({
+        quicknet_ggmnira_precision(fit)
+        character()
+      }, error = conditionMessage)
+      return(list(errors = errors, warnings = warnings))
+    }
     is_ising <- quicknet_is_ising_model(fit$model)
     if (method %in% c("ising_threshold", "nira") && !is_ising) {
       errors <- c(

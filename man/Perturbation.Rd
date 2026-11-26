@@ -7,7 +7,7 @@
 Perturbation(
   fit,
   method = c("dosage", "knockout", "knockdown", "edge_block", "combination", "sequence",
-    "ising_threshold", "nira", "node_block", "symperturb"),
+    "ising_threshold", "nira", "node_block", "symperturb", "ggmnira"),
   targets = NULL,
   dose = c(0, 0.1, 0.25, 0.5, 0.75, 1),
   remaining_strength = 0.5,
@@ -57,15 +57,18 @@ Perturbation(
 \code{"dosage"}, \code{"knockout"}, \code{"knockdown"},
 \code{"edge_block"}, \code{"node_block"}, \code{"combination"},
 \code{"sequence"}, and the complete seven-utility \code{"symperturb"} workflow.
+EBICglasso fits also support \code{"ggmnira"}.
 Ising networks support \code{"ising_threshold"} and the formal
 \code{"nira"} workflow.}
 
 \item{targets}{Candidate node names. If \code{NULL}, all nodes are considered.
-State methods also accept a list of jointly intervened target sets.}
+State methods also accept a list of jointly intervened target sets.
+For GGMNIRA's \code{"construct_joint"} mode, these are construct names.}
 
 \item{dose}{State intervention fractions in [0,1]. Explicit values override
 \code{config$dose_grid} for dosage and full analysis. Knockout, combination,
-and sequence use unit dose. Knockdown accepts one or more fractions.}
+and sequence use unit dose. Knockdown accepts one or more fractions.
+GGMNIRA uses one signed finite intercept shift, with a default of 1.}
 
 \item{remaining_strength}{For knockdown, an alternative to \code{dose}:
 retained target location/scale fraction, so alpha = 1 - remaining_strength.
@@ -92,7 +95,8 @@ values lower target activation tendency.}
 
 \item{seed}{Random seed. Explicitly supplied values override
 \code{config$random_seed} for continuous analysis; its reference default is
-20260727. Ising threshold simulation defaults to 20260502; NIRA defaults to 2025.}
+20260727. Ising threshold simulation defaults to 20260502; NIRA defaults to 2025.
+GGMNIRA participant bootstrap defaults to 20260502.}
 
 \item{pulse_values, spillover_nodes}{Must be NULL for continuous methods.
 Communication blocking uses the finite-step adjacency propagation functional.}
@@ -114,7 +118,9 @@ moderation is detected.}
 
 \item{run_permutation, n_permutations, p_adjust}{NIRA permutation settings.}
 
-\item{run_stability, stability_reps, top_n}{NIRA rank stability settings.}
+\item{run_stability, stability_reps, top_n}{NIRA rank stability settings.
+For GGMNIRA, \code{top_n} controls the reported top-rank frequency and
+defaults to 3.}
 
 \item{parallel, ncores}{Cross-platform NIRA parallel settings.}
 
@@ -127,13 +133,15 @@ enumeration (Cui, 2026) or Monte Carlo according to the network size.}
 initialized condition; see \code{\link{NIRA}}.}
 
 \item{config}{Named list of SymPerturb settings, using the Python reference
-names and defaults; see Details. Unknown names are rejected.}
+names and defaults, or GGMNIRA settings described below. Unknown names are rejected.}
 
 \item{modules}{Named vector assigning each symptom to a module. Full analysis
 and sequence optimization require at least two modules (sequence pool ordering
 uses the same scored candidate table as the full reference analysis).
 A character/factor \code{groups} vector from
-the original fit can also supply this mapping.}
+the original fit can also supply this mapping.
+GGMNIRA construct analyses accept a named list of node sets or a named
+node-to-construct vector covering every fitted node exactly once.}
 
 \item{anchors}{Named numeric vector of target anchors; unspecified nodes use 0.}
 
@@ -148,11 +156,15 @@ Entries are one-based participant indices. Use this with full analysis to
 reproduce precisely the same resamples across languages.}
 
 \item{exact_max_nodes, bootstrap_reps}{NIRA enumeration limit and optional
-original-participant bootstrap count; see \code{\link{NIRA}}.}
+original-participant bootstrap count; see \code{\link{NIRA}}.
+GGMNIRA also uses \code{bootstrap_reps} for participant refits, with 0
+disabling bootstrap and a minimum of 2 when enabled.}
 }
 \value{
 A \code{quicknet_perturbation} object, or a
-\code{quicknet_nira} object for \code{method = "nira"}. Results are
+\code{quicknet_nira} object for \code{method = "nira"}. GGMNIRA returns a
+\code{quicknet_ggmnira} object with KL tables, rankings, signed node changes,
+optional bootstrap results, and a citation. Results are
 model-implied in silico simulations and should not be interpreted as causal
 intervention effects. Continuous results include \code{network},
 \code{network_edges}, \code{metadata}, \code{baseline}, \code{metrics},
@@ -173,6 +185,34 @@ retains the full analysis tables.
 Virtual perturbation and intervention simulation
 }
 \details{
+\strong{GGMNIRA} follows Wu, Wang and Liu (2026), equations 9--16 and Section 4.
+It uses the fitted EBICglasso precision matrix averaged with its transpose
+to remove numerical asymmetry. Shifts apply to the intercepts of the Gaussian
+conditional mean equations. The covariance stays fixed. For ordinal data,
+the interpretation is on the latent Gaussian scale when the GGM was fitted
+using polychoric correlations.
+
+Use \code{config = list(result_type = ...)} to select:
+\describe{
+  \item{\code{"node_joint"}}{Single-node perturbations evaluated on the whole
+  joint network. This is the default. The table includes conditional
+  predictability computed from the same fitted GGM.}
+  \item{\code{"cross_marginal"}}{Single-node perturbations evaluated on a
+  different construct's marginal distribution. Rankings are computed within
+  each ordered source and target construct pair. Optional
+  \code{config$source_construct} and \code{config$target_construct} select pairs.}
+  \item{\code{"construct_joint"}}{Simultaneous perturbation of a construct's
+  nodes, using \code{dose / sqrt(size)} per node. Effects are evaluated on
+  the full joint network.}
+}
+The KL score gives magnitude. \code{node_changes} gives signed changes for
+the selected analysis. Positive and negative doses of the same magnitude
+yield the same KL. With \code{bootstrap_reps}, participant rows are sampled
+with replacement and each network is refitted with its original estimation
+settings. Bootstrap tables report rank frequencies among successful refits,
+the KL gap between the first two candidates, and any failed refits.
+Rankings share the lowest rank for ties at 12 significant digits.
+
 Continuous methods re-estimate a Gaussian network from the original finite
 numeric participant data in \code{fit$data}, using sample covariance plus
 ridge times its diagonal. The fitted quickNet graph is not the state model.
@@ -227,9 +267,19 @@ modules <- c(mpg = "performance", cyl = "engine", disp = "engine",
 result <- Perturbation(fit, "symperturb", modules = modules,
                       config = list(bounds = NULL, run_robustness_scenarios = FALSE))
 summary(result)
+
+ggm <- EBICglassoNet(mtcars[, c("mpg", "disp", "hp", "wt")])
+modules <- list(performance = "mpg", engine = c("disp", "hp", "wt"))
+bridge <- Perturbation(ggm, method = "ggmnira", dose = -1, modules = modules,
+  config = list(result_type = "cross_marginal", target_construct = "performance"))
+summary(bridge)
 }
 \references{
 Zhu, Z., Yu, J., Hu, T., Yang, Z., and Wang, J. (2026).
 SymPerturb converts symptom-network structure into testable intervention
 priorities. arXiv:2607.28673v1. Revised method specification and SymPerturb 0.1.0.
+
+Wu, Y., Wang, F., and Liu, H. (2026). GGMNIRA as a Gaussian Graphical Model
+Extension of the NodeIdentifyR Algorithm for Projected Node Importance.
+arXiv:2607.00915v2. \url{https://arxiv.org/abs/2607.00915v2}
 }
