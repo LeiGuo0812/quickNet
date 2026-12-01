@@ -2,7 +2,7 @@
 #'
 #' @param fit A \code{quicknet_nira}, \code{quicknet_ggmnira}, \code{quicknet_fit},
 #'   \code{quicknet_perturbation}, \code{quicknet_power}, or
-#'   \code{quicknet_power_validation} object.
+#'   \code{quicknet_power_validation}, or \code{quicknet_analysis} object.
 #' @param digits Number of digits used in plain-text summaries and in NIRA or
 #'   power-analysis numerical report tables.
 #' @param threshold Absolute edge-weight threshold used to count nonzero edges
@@ -14,7 +14,9 @@
 #'   tables, assumptions, warnings, and method references. For
 #'   \code{quicknet_fit} inputs it contains model registry metadata, sample,
 #'   estimation, fit-index, parameter, modification-index, constraint, network,
-#'   edge, node, and model-specific tables. The analysis_sample entry distinguishes
+#'   edge, node, and model-specific tables. For a selected Ising sample, the
+#'   selection entry records the declared rule and effective node information.
+#'   The analysis_sample entry distinguishes
 #'   retained input rows, complete cases, actual temporal rows and available
 #'   backend sample counts; diagnostics and backend_warnings retain known fit
 #'   failures or source warnings. Missing convergence evidence is marked unknown.
@@ -27,6 +29,7 @@
 #'   recommendations.
 #' @export
 quicknet_report <- function(fit, digits = 3, threshold = 1e-10) {
+  if (inherits(fit, "quicknet_analysis")) return(quicknet_report_analysis(fit))
   if (inherits(fit, "quicknet_ggmnira")) {
     return(quicknet_report_ggmnira(fit))
   }
@@ -54,6 +57,7 @@ quicknet_report <- function(fit, digits = 3, threshold = 1e-10) {
     model_info = quicknet_model_info(fit$model),
     sample = quicknet_report_sample(fit),
     analysis_sample = quicknet_analysis_sample(fit$data, fit$fit, fit$meta, fit$model),
+    selection = fit$meta$selection,
     estimation = quicknet_report_estimation(fit),
     diagnostics = quicknet_fit_diagnostics(fit),
     backend_warnings = quicknet_fit_backend_warnings(fit$fit),

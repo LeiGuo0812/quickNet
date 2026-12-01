@@ -1,7 +1,7 @@
 Package: quickNet
 Type: Package
 Title: Quick Psychological Network Construction
-Version: 0.0.0.9000
+Version: 0.0.0.9001
 Authors@R: 
     person(given = "Lei",
            family = "Guo",
@@ -37,13 +37,16 @@ Imports:
     methods,
     parallel
 Suggests:
+    callr,
     jsonlite,
     glmnet,
     graphicalVAR,
     lavaan,
     MASS,
     mlVAR,
+    mnet,
     powerly,
     psychonetrics,
-    testthat (>= 3.0.0)
+    testthat (>= 3.0.0),
+    VARcheck
 Config/testthat/edition: 3

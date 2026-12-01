@@ -45,10 +45,7 @@ quicknet_nira_exact_moments <- function(parameters, threshold_changes,
   mass <- means <- squared_deviations <- numeric(p + 1L)
   for (first in seq.int(0L, state_count - 1L, by = block_size)) {
     indices <- seq.int(first, min(first + block_size, state_count) - 1L)
-    states <- vapply(seq_len(p) - 1L, function(bit) {
-      bitwAnd(bitwShiftR(indices, bit), 1L)
-    }, integer(length(indices)))
-    dim(states) <- c(length(indices), p)
+    states <- quicknet_binary_state_block(indices, p)
     scores <- rowSums(states)
     log_base <- parameters$beta * (
       rowSums((states %*% edges) * states) + drop(states %*% thresholds)
@@ -87,6 +84,14 @@ quicknet_nira_exact_moments <- function(parameters, threshold_changes,
     }
   }
   list(mean = means, variance = squared_deviations / mass)
+}
+
+quicknet_binary_state_block <- function(indices, p) {
+  states <- vapply(seq_len(p) - 1L, function(bit) {
+    bitwAnd(bitwShiftR(indices, bit), 1L)
+  }, integer(length(indices)))
+  dim(states) <- c(length(indices), p)
+  states
 }
 
 quicknet_nira_run_exact_conditions <- function(parameters, perturbation_type,

@@ -9,7 +9,7 @@ quicknet_report(fit, digits = 3, threshold = 1e-10)
 \arguments{
 \item{fit}{A \code{quicknet_nira}, \code{quicknet_ggmnira}, \code{quicknet_fit},
 \code{quicknet_perturbation}, \code{quicknet_power}, or
-\code{quicknet_power_validation} object.}
+\code{quicknet_power_validation}, or \code{quicknet_analysis} object.}
 
 \item{digits}{Number of digits used in plain-text summaries and in NIRA or
 power-analysis numerical report tables.}
@@ -24,7 +24,9 @@ A \code{quicknet_report} object. For \code{quicknet_nira} inputs it
   tables, assumptions, warnings, and method references. For
   \code{quicknet_fit} inputs it contains model registry metadata, sample,
   estimation, fit-index, parameter, modification-index, constraint, network,
-  edge, node, and model-specific tables. The analysis_sample entry distinguishes
+  edge, node, and model-specific tables. For a selected Ising sample, the
+  selection entry records the declared rule and effective node information.
+  The analysis_sample entry distinguishes
   retained input rows, complete cases, actual temporal rows and available
   backend sample counts; diagnostics and backend_warnings retain known fit
   failures or source warnings. Missing convergence evidence is marked unknown.
