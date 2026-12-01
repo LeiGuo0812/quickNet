@@ -24,7 +24,9 @@ quickNet(
   AND = TRUE,
   types = NULL,
   levels = NULL,
-  ...
+  ...,
+  min_sum = NULL,
+  selection = NULL
 )
 }
 \arguments{
@@ -78,6 +80,11 @@ estimator are sent to that estimator; other names are passed to
 \code{qgraph::qgraph()}. An overlapping name such as \code{threshold}
 is an estimation argument; use \code{plot(fit, threshold = ...)} to
 customize the plot afterwards.}
+
+\item{min_sum}{Known lower bound on the unweighted binary item sum for an Ising fit.
+NULL or -Inf specifies no correction unless a selection rule is supplied.}
+
+\item{selection}{Optional list with min_sum and, optionally, items and population.}
 }
 \value{
 a \code{quicknet_fit} object.

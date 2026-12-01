@@ -410,7 +410,8 @@ quicknet_fit_cross_sectional <- function(data,
                                          types = NULL,
                                          levels = NULL,
                                          backend_args = list(),
-                                         repair_pd = FALSE) {
+                                         repair_pd = FALSE,
+                                         selection_rule = NULL) {
   model <- match.arg(model)
   if (!is.null(cor_method)) cor_method <- match.arg(cor_method, c("pearson", "spearman", "kendall"))
   missing <- quicknet_cross_missing(model, missing %||% if (model == "EBICglasso") backend_args$missing else NULL)
@@ -419,6 +420,7 @@ quicknet_fit_cross_sectional <- function(data,
   if (missing == "stop" && anyNA(dat)) stop("Missing data detected.", call. = FALSE)
   node_names <- colnames(dat)
   selection <- NULL
+  ising_selection <- NULL
   provenance <- list()
 
   if (model == "EBICglasso") {
@@ -464,6 +466,8 @@ quicknet_fit_cross_sectional <- function(data,
     gamma <- quicknet_resolve_gamma(model, gamma)
     args <- quicknet_merge_args(list(family = "binomial", AND = AND, gamma = gamma,
                                     plot = FALSE, progressbar = FALSE), args)
+    ising_selection <- quicknet_ising_selection(dat, args$min_sum, selection_rule, "IsingFit")
+    if (!is.null(ising_selection)) args$min_sum <- ising_selection$min_sum
     fit <- do.call(IsingFit::IsingFit, c(list(x = dat), args))
     mat <- as.matrix(fit$weiadj)
     provenance <- quicknet_backend_provenance("IsingFit", "IsingFit", args)
@@ -522,6 +526,7 @@ quicknet_fit_cross_sectional <- function(data,
       ordinal_method = if (model == "ordinal") ordinal_method else NULL,
       gamma = gamma,
       lambdaSel = selection,
+      selection = ising_selection,
       AND = if (model == "ising") AND else NULL,
       types = if (model == "mgm") types else NULL,
       levels = if (model == "mgm") levels else NULL,
@@ -587,6 +592,8 @@ quicknet_cross_refit_args <- function(fit) {
     types = fit$meta$types,
     levels = fit$meta$levels,
     backend_args = backend_args,
+    selection_rule = if (!is.null(fit$meta$selection))
+      fit$meta$selection[c("type", "min_sum", "items", "population")],
     repair_pd = fit$meta$repair_pd %||% (fit$model %in% c("correlation", "partial", "ordinal") &&
       is.null(fit$meta$backend_args) && !is.null(fit$meta$call))
   )

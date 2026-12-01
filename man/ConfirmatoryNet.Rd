@@ -19,7 +19,9 @@ ConfirmatoryNet(
   beta_model = c("beta", "log_beta"),
   responses = NULL,
   maxNodes = 20,
-  ...
+  ...,
+  min_sum = NULL,
+  selection = NULL
 )
 }
 \arguments{
@@ -56,6 +58,9 @@ edges are freely estimated.}
 \item{maxNodes}{Maximum number of Ising nodes passed to psychonetrics.}
 
 \item{...}{Additional arguments passed to the selected psychonetrics backend.}
+
+\item{min_sum, selection}{Known lower bound in complete binary 0/1 analysis
+data and optional rule metadata, as in \code{quickNet()}.}
 }
 \value{
 A \code{quicknet_fit} object.

@@ -18,6 +18,8 @@
 #' @param beta_model Ising beta parameterization.
 #' @param responses Optional response labels passed to \code{psychonetrics::Ising()}.
 #' @param maxNodes Maximum number of Ising nodes passed to psychonetrics.
+#' @param min_sum,selection Known lower bound in complete binary 0/1 analysis
+#'   data and optional rule metadata, as in \code{quickNet()}.
 #' @param ... Additional arguments passed to the selected psychonetrics backend.
 #'
 #' @return A \code{quicknet_fit} object.
@@ -36,12 +38,15 @@ ConfirmatoryNet <- function(data,
                             beta_model = c("beta", "log_beta"),
                             responses = NULL,
                             maxNodes = 20,
-                            ...) {
+                            ..., min_sum = NULL, selection = NULL) {
   if (!requireNamespace("psychonetrics", quietly = TRUE)) {
     stop("Package 'psychonetrics' is required for ConfirmatoryNet().", call. = FALSE)
   }
   supplied <- names(match.call())
   model <- match.arg(model)
+  if (model != "ising" && (!is.null(min_sum) || !is.null(selection))) {
+    stop("Selection correction requires an Ising model.", call. = FALSE)
+  }
   if (model != "ising" && any(c("tau", "beta", "beta_model", "responses", "maxNodes") %in% supplied)) {
     stop("tau, beta, beta_model, responses and maxNodes apply only to confirmatory Ising models.", call. = FALSE)
   }
@@ -76,6 +81,8 @@ ConfirmatoryNet <- function(data,
   dat <- dat[, vars, drop = FALSE]
   dat <- quicknet_complete_numeric_data(dat, missing = quicknet_missing_mode(missing))
   node_names <- colnames(dat)
+  ising_selection <- if (model == "ising")
+    quicknet_ising_selection(dat, min_sum, selection, "psychonetrics")
   fit <- quicknet_confirmatory_psychonetrics_fit(
     dat = dat,
     node_names = node_names,
@@ -91,6 +98,7 @@ ConfirmatoryNet <- function(data,
     maxNodes = maxNodes,
     estimator = estimator,
     missing = missing,
+    selection_cutoff = ising_selection$min_sum,
     ...
   )
   mat <- as.matrix(psychonetrics::getmatrix(fit$model, fit$matrix_name))
@@ -117,6 +125,8 @@ ConfirmatoryNet <- function(data,
       backend_settings = quicknet_psychonetrics_settings(fit$model, fit$args),
       backend_version = as.character(utils::packageVersion("psychonetrics")),
       beta_model = if (model == "ising") beta_model else NULL,
+      responses = if (model == "ising") responses,
+      selection = ising_selection,
       maxNodes = if (model == "ising") maxNodes else NULL,
       n = nrow(dat),
       p = ncol(dat),
@@ -139,6 +149,7 @@ quicknet_confirmatory_psychonetrics_fit <- function(dat,
                                                     maxNodes,
                                                     estimator,
                                                     missing,
+                                                    selection_cutoff = NULL,
                                                     ...) {
   matrix_name <- switch(model, ggm = "omega", ising = "omega", cor = "rho", covariance = "sigma", precision = "kappa")
   supplied <- list(omega = omega, sigma = sigma, kappa = kappa, rho = rho)
@@ -151,7 +162,7 @@ quicknet_confirmatory_psychonetrics_fit <- function(dat,
   args[[matrix_name]] <- template
   if (model == "ising") {
     args <- c(args, quicknet_drop_nulls(list(tau = tau, beta = beta, beta_model = beta_model,
-      responses = responses, maxNodes = maxNodes)))
+      responses = responses, maxNodes = maxNodes, min_sum = selection_cutoff)))
   } else if (model != "ggm") args$type <- switch(model, cor = "cor", covariance = "cov", precision = "prec")
   args <- quicknet_psychonetrics_args(fun, args, list(...))
   raw <- quicknet_capture_backend_warnings(do.call(get(fun, asNamespace("psychonetrics")), args))

@@ -26,7 +26,9 @@ NetCompare(
   useCommunities = "all",
   sig.level = 0.05,
   gamma = NULL,
-  ...
+  ...,
+  min_sum = NULL,
+  selection = NULL
 )
 }
 \arguments{
@@ -83,6 +85,9 @@ estimatorArgs instead. The effective EBIC gamma is recorded in
 \code{info$call$gamma}; NULL indicates an inactive or unknown value.}
 
 \item{...}{other parameters from \code{NetworkComparisonTest::NCT}}
+
+\item{min_sum, selection}{Common lower sum-score rule for raw binary Ising
+inputs or a check against the saved rule for fitted inputs.}
 }
 \value{
 returns a 'NCT' object that contains the following items:\itemize{

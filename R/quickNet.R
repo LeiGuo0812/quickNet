@@ -28,6 +28,9 @@
 #' @param AND logical. Should the Ising model use the AND rule?
 #' @param types Required MGM variable types, one per variable.
 #' @param levels Required MGM variable levels, one per variable.
+#' @param min_sum Known lower bound on the unweighted binary item sum for an Ising fit.
+#'   NULL or -Inf specifies no correction unless a selection rule is supplied.
+#' @param selection Optional list with min_sum and, optionally, items and population.
 #' @param ... Additional named estimation and plotting arguments, supplied
 #'   directly, e.g. \code{lambdaSel = "EBIC", ruleReg = "OR"} for MGM
 #'   or \code{nlambda = 50} for EBICglasso. Names belonging to the selected
@@ -43,13 +46,17 @@
 #' data("mtcars")
 #' quickNet(mtcars)
 #'
-quickNet <- function(data, layout = 'spring', pie = TRUE, maximum = 0.47, groups = NULL, color = c("#71d0f5", "#fed439", "#66bb6a", "#fd7446", "#d2af81", "#d5e4a2", "#f44336", "#197ec0", "#46732e", "#8073ac", "#709ae1"), legend = FALSE, nodeNames = NULL, border.width=2, border.color='#555555', model = "EBICglasso", cor_method = NULL, missing = NULL, gamma = NULL, ordinal_method = "polychoric", AND = TRUE, types = NULL, levels = NULL, ...){
+quickNet <- function(data, layout = 'spring', pie = TRUE, maximum = 0.47, groups = NULL, color = c("#71d0f5", "#fed439", "#66bb6a", "#fd7446", "#d2af81", "#d5e4a2", "#f44336", "#197ec0", "#46732e", "#8073ac", "#709ae1"), legend = FALSE, nodeNames = NULL, border.width=2, border.color='#555555', model = "EBICglasso", cor_method = NULL, missing = NULL, gamma = NULL, ordinal_method = "polychoric", AND = TRUE, types = NULL, levels = NULL, ..., min_sum = NULL, selection = NULL){
 
   model <- match.arg(model, c("EBICglasso", "correlation", "partial", "ising", "ordinal", "mgm"))
   dots <- list(...)
   if (length(dots) && (is.null(names(dots)) || any(!nzchar(names(dots))) || anyDuplicated(names(dots)))) stop("Additional arguments must have unique names.", call. = FALSE)
   model_arg_names <- quicknet_cross_backend_names(model, ordinal_method)
   backend_args <- dots[intersect(names(dots), model_arg_names)]
+  if (!is.null(min_sum) || !is.null(selection)) {
+    if (model != "ising") stop("Selection correction requires an Ising model.", call. = FALSE)
+    backend_args$min_sum <- quicknet_ising_cutoff(min_sum, selection, colnames(data))
+  }
   plot_args <- dots[setdiff(names(dots), model_arg_names)]
   unknown <- setdiff(names(plot_args), quicknet_qgraph_argument_names())
   if (length(unknown)) stop("Unknown or unsupported argument(s): ", paste(unknown, collapse = ", "), call. = FALSE)
@@ -70,7 +77,8 @@ quickNet <- function(data, layout = 'spring', pie = TRUE, maximum = 0.47, groups
     AND = AND,
     types = types,
     levels = levels,
-    backend_args = backend_args
+    backend_args = backend_args,
+    selection_rule = selection
   )
 
   if (pie && model %in% c("EBICglasso", "correlation", "partial")) {

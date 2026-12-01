@@ -22,7 +22,9 @@ Stability(
   communities = NULL,
   useCommunities = "all",
   cor = 0.7,
-  ...
+  ...,
+  min_sum = NULL,
+  selection = NULL
 )
 }
 \arguments{
@@ -68,6 +70,9 @@ are rejected. Gamma is not used by non-EBIC models.}
 \item{...}{Named model arguments for raw data, e.g. \code{lambdaSel = "EBIC"}.
 Fitted inputs retain their original settings. Observation-specific
 arguments such as weights cannot be automatically realigned during resampling.}
+
+\item{min_sum, selection}{Known binary sum-score selection rule for a raw Ising
+fit, as in \code{quickNet()}. Saved fits retain their fitted rule.}
 }
 \value{
 a list contains the stability test results of the network\itemize{

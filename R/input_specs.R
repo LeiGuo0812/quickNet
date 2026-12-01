@@ -343,6 +343,12 @@ quicknet_check_ising <- function(data, args) {
     prevalence <- vapply(dat, function(x) mean(x == 1, na.rm = TRUE), numeric(1))
     rare <- prevalence < 0.05 | prevalence > 0.95
     if (any(rare, na.rm = TRUE)) warnings <- c(warnings, paste0("Very imbalanced binary variable(s): ", paste(colnames(dat)[rare], collapse = ", ")))
+    if (!length(errors) && (!is.null(args$min_sum) || !is.null(args$selection))) {
+      x <- if (quicknet_missing_mode(args$missing) == "listwise") dat[stats::complete.cases(dat), , drop = FALSE] else dat
+      rule <- tryCatch(quicknet_ising_selection(x, args$min_sum, args$selection,
+        args$ising_backend %||% "IsingFit"), error = identity)
+      if (inherits(rule, "error")) errors <- c(errors, conditionMessage(rule))
+    }
   }
   list(errors = errors, warnings = warnings)
 }
@@ -540,6 +546,7 @@ quicknet_check_confirmatory_ising <- function(data, args) {
   selected <- quicknet_check_selected_data(data, args$vars)
   vars <- selected$vars
   out <- list(errors = selected$errors, warnings = selected$warnings)
+  args$ising_backend <- "psychonetrics"
   if (!is.null(selected$data)) {
     checked <- quicknet_check_ising(selected$data, args)
     if (quicknet_missing_mode(args$missing %||% "listwise") != "listwise") {

@@ -22,6 +22,8 @@
 #' @param communities used for bridge centrality measures. If add.bridge is set TRUE, this should be provided. See \code{networktools::bridge}.
 #' @param useCommunities character vector specifying which communities should be included. Default set to "all".
 #' @param cor When calculating Correlation stability coefficient, (CS-coefficient), the correlation level to test at. Default is 0.7.
+#' @param min_sum,selection Known binary sum-score selection rule for a raw Ising
+#'   fit, as in \code{quickNet()}. Saved fits retain their fitted rule.
 #' @param ... Named model arguments for raw data, e.g. \code{lambdaSel = "EBIC"}.
 #'   Fitted inputs retain their original settings. Observation-specific
 #'   arguments such as weights cannot be automatically realigned during resampling.
@@ -66,7 +68,7 @@
 #' )
 #'
 
-Stability <- function(data, nboot = 1000, ncore = 1, labels = NULL, model = "EBICglasso", cor_method = NULL, missing = NULL, gamma = NULL, ordinal_method = "polychoric", AND = TRUE, types = NULL, levels = NULL, case.drop = c(0.10, 0.25, 0.50), add.bridge = FALSE, communities = NULL, useCommunities = 'all', cor = 0.7, ...){
+Stability <- function(data, nboot = 1000, ncore = 1, labels = NULL, model = "EBICglasso", cor_method = NULL, missing = NULL, gamma = NULL, ordinal_method = "polychoric", AND = TRUE, types = NULL, levels = NULL, case.drop = c(0.10, 0.25, 0.50), add.bridge = FALSE, communities = NULL, useCommunities = 'all', cor = 0.7, ..., min_sum = NULL, selection = NULL){
 
   backend_args <- list(...)
   if (!quicknet_is_positive_integer(nboot)) {
@@ -94,6 +96,9 @@ Stability <- function(data, nboot = 1000, ncore = 1, labels = NULL, model = "EBI
          call. = FALSE)
   }
   if (!inherits(data, "quicknet_fit")) model <- selected_model
+  if ((!is.null(min_sum) || !is.null(selection)) && selected_model != "ising") {
+    stop("Selection correction requires an Ising model.", call. = FALSE)
+  }
 
   if (inherits(data, "quicknet_fit")) {
     if (!is.null(gamma) && !identical(
@@ -104,6 +109,12 @@ Stability <- function(data, nboot = 1000, ncore = 1, labels = NULL, model = "EBI
     supplied <- as.list(match.call())[-1L]
     checked <- intersect(names(supplied), c("model", "cor_method", "missing", "ordinal_method", "AND", "types", "levels"))
     settings <- quicknet_cross_refit_args(data)
+    if (!is.null(min_sum) || !is.null(selection)) {
+      requested <- quicknet_ising_cutoff(min_sum, selection, colnames(data$data))
+      if (requested != (settings$backend_args$min_sum %||% -Inf)) {
+        stop("min_sum cannot override a fitted object's setting.", call. = FALSE)
+      }
+    }
     for (name in checked) {
       if (!isTRUE(all.equal(get(name), settings[[name]], check.attributes = FALSE))) {
         stop(name, " cannot override a fitted object's setting; refit the model first.", call. = FALSE)
@@ -117,6 +128,9 @@ Stability <- function(data, nboot = 1000, ncore = 1, labels = NULL, model = "EBI
     if (!is.null(labels)) {
       colnames(data) <- labels
     }
+    if (!is.null(min_sum) || !is.null(selection)) {
+      backend_args$min_sum <- quicknet_ising_cutoff(min_sum, selection, colnames(data))
+    }
     network <- quicknet_fit_cross_sectional(
       data = data,
       model = model,
@@ -127,7 +141,8 @@ Stability <- function(data, nboot = 1000, ncore = 1, labels = NULL, model = "EBI
       AND = AND,
       types = types,
       levels = levels,
-      backend_args = backend_args
+      backend_args = backend_args,
+      selection_rule = selection
     )
   }
 

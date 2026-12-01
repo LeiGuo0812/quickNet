@@ -16,7 +16,7 @@ NCT_gl = function (data1, data2, gamma = NULL, it = 100, binary.data = FALSE,
                                "bonferroni", "BH", "BY", "fdr"), test.centrality = FALSE,
           centrality = c("strength", "expectedInfluence"), nodes = "all",
           communities = NULL, useCommunities = "all", estimator, estimatorArgs = list(),
-          verbose = TRUE)
+          verbose = TRUE, min_sum = NULL, selection = NULL)
 {
   if (!quicknet_is_positive_integer(it)) {
     stop("it must be a positive integer.", call. = FALSE)
@@ -45,6 +45,8 @@ NCT_gl = function (data1, data2, gamma = NULL, it = 100, binary.data = FALSE,
   if (missing(edges))
     edges <- "all"
   fitted_inputs <- inherits(data1, "quicknet_fit") || inherits(data2, "quicknet_fit")
+  explicit_selection <- !is.null(min_sum) || !is.null(selection)
+  selection_by_group <- NULL
   if (fitted_inputs) {
     if (!inherits(data1, "quicknet_fit") || !inherits(data2, "quicknet_fit")) {
       stop("Supply two quicknet_fit objects, or two raw datasets.", call. = FALSE)
@@ -53,7 +55,13 @@ NCT_gl = function (data1, data2, gamma = NULL, it = 100, binary.data = FALSE,
       stop("Custom estimators are not supported with quicknet_fit objects.", call. = FALSE)
     }
     settings <- quicknet_nct_fit_settings(data1)
-    if (!identical(settings, quicknet_nct_fit_settings(data2))) {
+    settings2 <- quicknet_nct_fit_settings(data2)
+    cutoff1 <- settings$backend_args$min_sum %||% -Inf
+    cutoff2 <- settings2$backend_args$min_sum %||% -Inf
+    if (!isTRUE(all.equal(cutoff1, cutoff2))) {
+      stop("Different Ising selection rules do not establish exchangeability.", call. = FALSE)
+    }
+    if (!identical(settings, settings2)) {
       stop("The two fits must use identical estimation settings, including gamma.", call. = FALSE)
     }
     if (!is.null(gamma) && !identical(quicknet_resolve_gamma(data1$model, gamma), settings$gamma)) {
@@ -62,6 +70,7 @@ NCT_gl = function (data1, data2, gamma = NULL, it = 100, binary.data = FALSE,
     estimator <- quicknet_nct_refit
     estimatorArgs <- list(settings = settings)
     binary.data <- identical(data1$model, "ising")
+    if (binary.data) selection_by_group <- list(data1 = data1$meta$selection, data2 = data2$meta$selection)
     gamma <- NULL
     data1 <- data1$data
     data2 <- data2$data
@@ -102,6 +111,14 @@ NCT_gl = function (data1, data2, gamma = NULL, it = 100, binary.data = FALSE,
     if (binary.data) {
       estimator <- NCT_estimator_Ising
       estimatorArgs$AND <- AND
+      if (!is.null(min_sum) && !is.null(estimatorArgs$min_sum) &&
+          !isTRUE(all.equal(min_sum, estimatorArgs$min_sum))) {
+        stop("Conflicting min_sum arguments.", call. = FALSE)
+      }
+      if (explicit_selection || !is.null(estimatorArgs$min_sum)) {
+        estimatorArgs$min_sum <- quicknet_ising_cutoff(min_sum %||% estimatorArgs$min_sum,
+          selection, colnames(data1))
+      }
     } else {
       estimator <- NCT_estimator_GGM
       estimatorArgs$make.positive.definite <- make.positive.definite
@@ -110,6 +127,16 @@ NCT_gl = function (data1, data2, gamma = NULL, it = 100, binary.data = FALSE,
   } else if (!is.null(gamma)) {
     stop(paste("For bootnet objects or custom estimators, set gamma in the original",
                "fit or estimatorArgs, not in the standalone gamma argument."), call. = FALSE)
+  }
+  cutoff <- if (fitted_inputs) cutoff1 else if (identical(estimator, NCT_estimator_Ising))
+    estimatorArgs$min_sum %||% -Inf else -Inf
+  if (explicit_selection && (!binary.data || (!fitted_inputs &&
+      !identical(estimator, NCT_estimator_Ising)))) {
+    stop("Selection correction requires the binary Ising comparison route.", call. = FALSE)
+  }
+  if (fitted_inputs && explicit_selection &&
+      quicknet_ising_cutoff(min_sum, selection, colnames(data1)) != cutoff) {
+    stop("min_sum cannot override the fitted selection rule.", call. = FALSE)
   }
   used_gamma <- quicknet_nct_estimator_gamma(estimator, estimatorArgs)
   if (progressbar == TRUE) {
@@ -178,7 +205,13 @@ NCT_gl = function (data1, data2, gamma = NULL, it = 100, binary.data = FALSE,
         call. = FALSE
       )
     }
-    if (!NCT_binary_group_valid(x1) || !NCT_binary_group_valid(x2)) {
+    if (is.finite(cutoff)) {
+      one <- quicknet_ising_selection(x1, cutoff, selection, "IsingFit")
+      two <- quicknet_ising_selection(x2, cutoff, selection, "IsingFit")
+      if (is.null(selection_by_group$data1)) selection_by_group$data1 <- one
+      if (is.null(selection_by_group$data2)) selection_by_group$data2 <- two
+    }
+    if (!NCT_binary_group_valid(x1, cutoff) || !NCT_binary_group_valid(x2, cutoff)) {
       stop(paste(if (paired) "Paired binary comparison requires at least two observations in each" else
                    "Binary comparison requires at least two observations in each",
                  "category of every variable in each original dataset, matching the",
@@ -328,7 +361,7 @@ NCT_gl = function (data1, data2, gamma = NULL, it = 100, binary.data = FALSE,
           s <- sample(seq_len(nobs1 + nobs2), nobs1, replace = FALSE)
           x1perm <- dataall[s, ]
           x2perm <- dataall[b[-s], ]
-          okay <- NCT_binary_group_valid(x1perm) && NCT_binary_group_valid(x2perm)
+          okay <- NCT_binary_group_valid(x1perm, cutoff) && NCT_binary_group_valid(x2perm, cutoff)
           if (!okay) counter <- counter + 1
         }
         if (!okay) {
@@ -371,7 +404,7 @@ NCT_gl = function (data1, data2, gamma = NULL, it = 100, binary.data = FALSE,
           swapped <- NCT_paired_swap(x1, x2, s == 2)
           x1perm <- swapped$x1
           x2perm <- swapped$x2
-          okay <- NCT_binary_group_valid(x1perm) && NCT_binary_group_valid(x2perm)
+          okay <- NCT_binary_group_valid(x1perm, cutoff) && NCT_binary_group_valid(x2perm, cutoff)
           if (!okay) counter <- counter + 1
         }
         if (!okay) {
@@ -561,7 +594,8 @@ NCT_gl = function (data1, data2, gamma = NULL, it = 100, binary.data = FALSE,
   res$info <- list(
     call = list(gamma = used_gamma, estimatorArgs = estimatorArgs,
                 binary.data = binary.data, abs = abs, paired = paired, it = it,
-                p.adjust.methods = p.adjust.methods),
+                p.adjust.methods = p.adjust.methods, min_sum = if (binary.data) cutoff),
+    selection = if (is.finite(cutoff)) selection_by_group,
     permutation = list(
       scheme = if (paired) "within_pair_label_swaps" else "pooled_group_relabeling",
       unit = if (paired) "independent_pair" else "observation",
@@ -583,9 +617,9 @@ NCT_gl = function (data1, data2, gamma = NULL, it = 100, binary.data = FALSE,
 }
 
 # These are the two estimator functions based on code exactly as in the original NCT:
-NCT_estimator_Ising <- function(x, gamma = NULL, AND = TRUE){
+NCT_estimator_Ising <- function(x, gamma = NULL, AND = TRUE, min_sum = -Inf){
   gamma <- quicknet_resolve_gamma("ising", gamma)
-  IF <- IsingFit::IsingFit(x, AND = AND, gamma=gamma, plot=FALSE, progressbar=FALSE)
+  IF <- IsingFit::IsingFit(x, AND = AND, gamma=gamma, plot=FALSE, progressbar=FALSE, min_sum = min_sum)
   IF$weiadj
 }
 
@@ -601,8 +635,12 @@ NCT_paired_swap <- function(x1, x2, swap) {
   list(x1 = first, x2 = second)
 }
 
-NCT_binary_group_valid <- function(x) {
+NCT_binary_group_valid <- function(x, min_sum = -Inf) {
   x <- as.matrix(x)
+  if (is.finite(min_sum)) {
+    k <- quicknet_ising_information(x, min_sum, TRUE)
+    return(all(k$zero >= 2L & k$one >= 2L))
+  }
   all(apply(x, 2, function(column) {
     min(sum(column == 0), sum(column == 1)) > 1
   }))

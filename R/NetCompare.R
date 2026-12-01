@@ -33,6 +33,8 @@
 #'   For bootnet objects or custom estimators, configure the original fit or
 #'   estimatorArgs instead. The effective EBIC gamma is recorded in
 #'   \code{info$call$gamma}; NULL indicates an inactive or unknown value.
+#' @param min_sum,selection Common lower sum-score rule for raw binary Ising
+#'   inputs or a check against the saved rule for fitted inputs.
 #' @param ... other parameters from \code{NetworkComparisonTest::NCT}
 #' @details The paired procedure follows NetworkComparisonTest's within-pair
 #'   swaps and keeps each participant at its original row position. Fixed
@@ -92,7 +94,7 @@
 #'   useCommunities = c(1, 2)
 #' )
 #'
-NetCompare <- function(data1, data2, it = 100, binary.data=FALSE, paired = FALSE, weighted = TRUE, AND = TRUE, abs_edge = TRUE, test.edges=FALSE, edges='all', progressbar=TRUE, make.positive.definite = TRUE, p.adjust.methods = 'none', test.centrality = FALSE, centrality = c('strength', 'expectedInfluence'), nodes = 'all', add.bridge = FALSE, communities = NULL, useCommunities = 'all',sig.level = 0.05, gamma = NULL, ...){
+NetCompare <- function(data1, data2, it = 100, binary.data=FALSE, paired = FALSE, weighted = TRUE, AND = TRUE, abs_edge = TRUE, test.edges=FALSE, edges='all', progressbar=TRUE, make.positive.definite = TRUE, p.adjust.methods = 'none', test.centrality = FALSE, centrality = c('strength', 'expectedInfluence'), nodes = 'all', add.bridge = FALSE, communities = NULL, useCommunities = 'all',sig.level = 0.05, gamma = NULL, ..., min_sum = NULL, selection = NULL){
   if (!is.logical(add.bridge) || length(add.bridge) != 1 || is.na(add.bridge)) {
     stop("Error: add.bridge should be logical.")
   }
@@ -137,6 +139,8 @@ NetCompare <- function(data1, data2, it = 100, binary.data=FALSE, paired = FALSE
     nodes = nodes,
     communities = communities,
     useCommunities = useCommunities,
+    min_sum = min_sum,
+    selection = selection,
     ...
   )
 

@@ -56,6 +56,13 @@ quicknet_nct_fit_settings <- function(fit) {
     stop("NetCompare requires cross-sectional exploratory fits.", call. = FALSE)
   }
   args <- quicknet_cross_refit_args(fit)
+  if (fit$model == "ising") {
+    # Compare the actual estimation cutoff. Descriptive population labels and
+    # explicitly passing the native default do not change the estimator.
+    cutoff <- args$backend_args$min_sum %||% -Inf
+    args$backend_args$min_sum <- if (is.finite(cutoff)) as.numeric(cutoff)
+    args$selection_rule <- NULL
+  }
   quicknet_check_row_args(args$backend_args, "Network comparison")
   args
 }
