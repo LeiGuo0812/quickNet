@@ -149,7 +149,7 @@ local({
       result_names <- Filter(function(name) {
         value <- get(name, .GlobalEnv)
         inherits(value, c("quicknet_nira", "quicknet_ggmnira", "quicknet_power",
-                          "quicknet_power_validation", "quicknet_perturbation"))
+                          "quicknet_power_validation", "quicknet_perturbation", "quicknet_analysis"))
       }, objects)
       record$results <- lapply(result_names, function(name) {
         value <- get(name, .GlobalEnv)

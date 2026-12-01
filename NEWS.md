@@ -1,3 +1,22 @@
+# quickNet 0.0.0.9001
+
+## Network methods integration
+
+- Added `PanelStationarity()` for RI-CLPM and RI-CLPN searches, and
+  `LongitudinalCheck()` for native mlVAR in-sample diagnostics.
+- Added `LongitudinalCompare()` for panel and personal IVPP, the INIT-style
+  overall comparison of individual series, and experimental mnet comparisons
+  of fixed temporal and contemporaneous effects. IVPP computes every
+  conditional likelihood comparison using its own model pair.
+- Formalized known binary lower sum-score selection in Ising fits. The same
+  cutoff is used in fitting, bootstrap, case dropping and eligible
+  label permutations.
+- Added relative two-group Ising temperature with explicit identification
+  checks, design-specific continuous GGM fit calibration with the requested
+  simulation N, and exact Ising and analytic Gaussian VAR landscapes.
+- The [integration guide](docs/methods-integration.md) records fitted
+  parameter scales, backend versions, validation results and experimental scope.
+
 # quickNet 0.0.0.9000
 
 ## Virtual perturbation documentation

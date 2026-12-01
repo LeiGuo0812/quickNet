@@ -20,12 +20,15 @@ desc <- read.dcf("DESCRIPTION")
 parse_deps <- function(value) trimws(gsub("\\s*\\(.*?\\)", "", strsplit(value, ",")[[1L]]))
 imports <- parse_deps(desc[1L, "Imports"])
 suggests <- parse_deps(desc[1L, "Suggests"])
-ip <- installed.packages()
+ip <- installed.packages(noCache = TRUE)
 hard <- unique(c(imports, unlist(tools::package_dependencies(imports, db = ip,
   which = c("Depends", "Imports", "LinkingTo"), recursive = TRUE))))
-hard <- setdiff(hard, "R")
-stopifnot(all(hard %in% rownames(ip)))
-if (profile == "complete") stopifnot(all(suggests %in% rownames(ip)))
+hard <- setdiff(hard, c("R", NA_character_, ""))
+required <- c(hard, if (profile == "complete") suggests)
+missing_packages <- setdiff(required, rownames(ip))
+if (length(missing_packages)) {
+  stop("Installed dependency closure is missing: ", paste(missing_packages, collapse = ", "))
+}
 optional <- setdiff(suggests, hard)
 standard <- rownames(ip)[!is.na(ip[, "Priority"])]
 unneeded_optional <- setdiff(optional, standard)
@@ -45,8 +48,10 @@ write.csv(ip[, c("Package", "Version", "LibPath")],
           file.path(out_dir, "installed-packages.csv"), row.names = FALSE)
 if (track == "baseline") {
   stopifnot(as.character(getRversion()) == "4.5.3")
-  mismatch <- version_table$Package[is.na(version_table$Installed) |
-    version_table$Installed != version_table$Version]
+  pinned <- version_table$Priority == "base" | (version_table$Priority == "" &
+    version_table$Role %in% c("Imports", "Suggests", "check-tool"))
+  mismatch <- version_table$Package[pinned & (is.na(version_table$Installed) |
+    version_table$Installed != version_table$Version)]
   if (length(mismatch)) stop("The baseline environment differs from its recorded snapshot: ",
                             paste(mismatch, collapse = ", "))
 }
@@ -119,6 +124,13 @@ if (profile == "complete") {
     expect_error(LongitudinalNet(longitudinal, vars = c("a", "b"), model = "mlVAR"), "Package 'mlVAR' is required")
   if ("psychonetrics" %in% unneeded_optional)
     expect_error(ConfirmatoryNet(data), "Package 'psychonetrics' is required")
+  if ("psychonetrics" %in% unneeded_optional) {
+    expect_error(PanelStationarity(data), "Package 'psychonetrics' is required")
+    expect_error(TemperatureNet(data, c("x1", "x2"), "group"), "Package 'psychonetrics' is required")
+  }
+  if ("mnet" %in% unneeded_optional)
+    expect_error(LongitudinalCompare(longitudinal, c("a", "b"), "id", design = "intensive",
+      method = "mnet"), "Package 'mnet' is required")
   if ("powerly" %in% unneeded_optional)
     expect_error(NetworkPower(method = "powerly", nodes = 4, density = .3,
       range_lower = 100, range_upper = 200), "Package 'powerly' is required")

@@ -2,7 +2,7 @@ name: R compatibility
 
 on:
   push:
-    branches: [main]
+    branches: [main, feat/epskamp-methods-integration]
   pull_request:
   workflow_dispatch:
   schedule:
@@ -42,13 +42,14 @@ jobs:
         with:
           r-version: ${{ matrix.r }}
           use-public-rspm: true
-      - name: Select exact baseline or current dependency specifications
+      - name: Select pinned baseline or current direct dependencies
         id: dependencies
         shell: Rscript {0}
         run: |
           baseline <- read.csv("tools/compatibility-baseline.csv")
           if ("${{ matrix.track }}" == "baseline") {
-            packages <- with(subset(baseline, Priority != "base"), paste0(Package, "@", Version))
+            direct <- c("Imports", "Suggests", "check-tool")
+            packages <- with(subset(baseline, Priority == "" & Role %in% direct), paste0(Package, "@", Version))
           } else {
             d <- read.dcf("DESCRIPTION")
             parse <- function(x) trimws(gsub("\\s*\\(.*?\\)", "", strsplit(x, ",")[[1L]]))
@@ -58,10 +59,10 @@ jobs:
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
           packages: deps::.
-          dependencies: '"all"'
+          dependencies: '"hard"'
           extra-packages: ${{ steps.dependencies.outputs.packages }}
           upgrade: ${{ matrix.track == 'latest' && 'TRUE' || 'FALSE' }}
-          cache-version: compatibility-${{ matrix.track }}-1
+          cache-version: compatibility-${{ matrix.track }}-2
       - name: Install package
         run: R CMD INSTALL .
         shell: bash

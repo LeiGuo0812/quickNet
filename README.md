@@ -989,6 +989,34 @@ meta_gvar$networks$temporal
 meta_gvar$networks$contemporaneous
 ```
 
+## Specialized network workflows
+
+| Question | Entry point | Supported design |
+| --- | --- | --- |
+| Can panel dynamics be pooled across waves? | [PanelStationarity()](man/PanelStationarity.Rd) | RI-CLPM and RI-CLPN with at least three waves. The temporal constraint gates pooling. Later constraints can be released. |
+| Where do fitted VAR trajectories disagree with the observations? | [LongitudinalCheck()](man/LongitudinalCheck.Rd) | Fitted mlVAR models. Subject-aligned observations, predictions, residuals and optional native resimulation. Plots use VARcheck. |
+| Was the binary sample screened on a known total score? | [quickNet()](man/quickNet.Rd), [ConfirmatoryNet()](man/ConfirmatoryNet.Rd) | A known lower bound on the unweighted 0/1 node sum. Stability and Ising network comparison retain the fitted cutoff. |
+| Which dynamic layers are equal across known groups or individuals? | [LongitudinalCompare()](man/LongitudinalCompare.Rd) | IVPP for long panels and personal series. INIT-style overall or layer comparisons for personal series. Local partial-pruning results are exploratory. |
+| Do fixed temporal or contemporaneous coefficients differ across two known ESM groups? | [LongitudinalCompare(method = "mnet")](man/LongitudinalCompare.Rd) | Experimental, lag 1 only. Independent groups and paired within-person conditions. Raw and adjusted-for-Monte-Carlo-sampling p-values are retained separately. |
+| Do two independent binary groups have different relative temperatures? | [TemperatureNet()](man/TemperatureNet.Rd) | Binary multi-group Ising with an explicit reference and shared nonzero anchor. Sparse and partial searches are experimental. |
+| What CFI, TLI, RMSEA and SRMR thresholds apply to this Gaussian design? | [NetworkFitCalibration()](man/NetworkFitCalibration.Rd) | Continuous data with a fixed GGM support and specified omitted edges. Separate draws validate each threshold. |
+| What is the stationary distribution of a score? | [NetworkLandscape()](man/NetworkLandscape.Rd) | Exact small Ising enumeration or an analytic within-person Gaussian VAR(1) distribution. |
+
+The analysis results support `summary()`, `plot()` where a diagnostic is available,
+and `quicknet_report()`. Synthetic examples for each entry point and the
+validation settings are in the [methods integration guide](docs/methods-integration.md).
+
+```r
+library(quickNet)
+
+# Known truth: two independent Bernoulli(0.5) nodes.
+landscape <- NetworkLandscape(list(
+  omega = matrix(0, 2, 2), tau = c(0, 0), beta = 1
+), split = 1)
+landscape$table
+quicknet_report(landscape)
+```
+
 ## Common Follow-Up Analyses
 
 ### Centrality and Bridge Centrality

@@ -959,6 +959,33 @@ meta_gvar$networks$temporal
 meta_gvar$networks$contemporaneous
 ```
 
+## 专项网络分析
+
+| 研究问题 | 入口 | 支持的设计 |
+| --- | --- | --- |
+| 能否将多个波次的面板动态结构合并？ | [PanelStationarity()](man/PanelStationarity.Rd) | 至少三波的 RI-CLPM 或 RI-CLPN。先检验时间滞后结构，后续被拒绝的约束可释放。 |
+| 拟合出的 VAR 轨迹在哪些位置偏离了观测？ | [LongitudinalCheck()](man/LongitudinalCheck.Rd) | mlVAR。按人对齐观测、预测、残差和可选的原生再模拟。绘图使用 VARcheck。 |
+| 二元样本是否经过已知总分筛选？ | [quickNet()](man/quickNet.Rd)、[ConfirmatoryNet()](man/ConfirmatoryNet.Rd) | 建模条目未加权 0/1 总分的已知下界。稳定性与 Ising 网络比较保留拟合时的阈值。 |
+| 两组或多个个人网络的哪一层相等？ | [LongitudinalCompare()](man/LongitudinalCompare.Rd) | IVPP 支持长格式面板和个人时间序列。INIT 对应的整体或分层比较支持个人时间序列。局部部分剪枝用于探索。 |
+| ESM 两组的固定滞后或同期系数是否不同？ | [LongitudinalCompare(method = "mnet")](man/LongitudinalCompare.Rd) | 实验性，仅一阶滞后。支持独立组和被试内配对条件，分别保留原生和 Monte Carlo 修正的 p 值。 |
+| 两个独立二元组的相对温度是否相同？ | [TemperatureNet()](man/TemperatureNet.Rd) | 多组 Ising，显式设参照组和共享非零锚点。稀疏与部分剪枝为实验性。 |
+| 这个高斯设计的 CFI、TLI、RMSEA 和 SRMR 阈值是多少？ | [NetworkFitCalibration()](man/NetworkFitCalibration.Rd) | 连续高斯数据、固定 GGM 支持和指定漏边。用独立模拟批次评估各指标阈值。 |
+| 总分的稳态分布是什么？ | [NetworkLandscape()](man/NetworkLandscape.Rd) | 小型 Ising 精确枚举，或稳定个体内高斯 VAR(1) 的解析计算。 |
+
+分析结果可以通过 `summary()`、适用的 `plot()` 和 `quicknet_report()`
+查看。各入口的合成数据示例、支持范围和复现命令见[方法整合说明](docs/methods-integration.md)。
+
+```r
+library(quickNet)
+
+# 真值为两个独立的 Bernoulli(0.5) 节点。
+landscape <- NetworkLandscape(list(
+  omega = matrix(0, 2, 2), tau = c(0, 0), beta = 1
+), split = 1)
+landscape$table
+quicknet_report(landscape)
+```
+
 ## 常用后续分析
 
 ### 中心性和桥接中心性
