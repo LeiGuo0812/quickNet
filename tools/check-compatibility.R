@@ -22,8 +22,11 @@ parse_deps <- function(value) trimws(gsub("\\s*\\(.*?\\)", "", strsplit(value, "
 imports <- parse_deps(desc[1L, "Imports"])
 suggests <- parse_deps(desc[1L, "Suggests"])
 ip <- installed.packages(noCache = TRUE)
-hard <- unique(c(imports, unlist(tools::package_dependencies(imports, db = ip,
-  which = c("Depends", "Imports"), recursive = TRUE))))
+runtime_dependencies <- function(packages) {
+  unique(c(packages, unlist(tools::package_dependencies(packages, db = ip,
+    which = c("Depends", "Imports"), recursive = TRUE))))
+}
+hard <- runtime_dependencies(imports)
 if ("LinkingTo" %in% colnames(desc)) hard <- c(hard, parse_deps(desc[1L, "LinkingTo"]))
 hard <- setdiff(hard, c("R", NA_character_, ""))
 required <- c(hard, if (profile == "complete") suggests)
@@ -33,13 +36,15 @@ if (length(missing_packages)) {
 }
 optional <- setdiff(suggests, hard)
 standard <- rownames(ip)[!is.na(ip[, "Priority"])]
-unneeded_optional <- setdiff(optional, standard)
+tooling <- if ("rcmdcheck" %in% rownames(ip)) runtime_dependencies("rcmdcheck") else character()
+unneeded_optional <- setdiff(optional, c(standard, tooling))
 if (profile == "minimal" && any(unneeded_optional %in% rownames(ip))) {
   stop("The minimal library exposes optional packages outside the hard dependency closure: ",
        paste(intersect(unneeded_optional, rownames(ip)), collapse = ", "))
 }
 cat("Suggests required transitively by Imports:", paste(intersect(suggests, hard), collapse = ", "), "\n")
 cat("Independent optional packages:", paste(optional, collapse = ", "), "\n")
+cat("Optional packages present for check tooling:", paste(intersect(optional, tooling), collapse = ", "), "\n")
 
 baseline <- read.csv("tools/compatibility-baseline.csv", stringsAsFactors = FALSE)
 selected <- if (profile == "complete") baseline$Package else intersect(baseline$Package, hard)
