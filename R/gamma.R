@@ -61,7 +61,7 @@ quicknet_nct_fit_settings <- function(fit) {
     # explicitly passing the native default do not change the estimator.
     cutoff <- args$backend_args$min_sum %||% -Inf
     args$backend_args$min_sum <- if (is.finite(cutoff)) as.numeric(cutoff)
-    args$selection_rule <- NULL
+    args["selection_rule"] <- list(NULL)
   }
   quicknet_check_row_args(args$backend_args, "Network comparison")
   args

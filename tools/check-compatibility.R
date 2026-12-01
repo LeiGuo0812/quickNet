@@ -1,7 +1,8 @@
 # Run against an installed package in a fresh R session:
 # Rscript tools/check-compatibility.R complete|minimal current|baseline [output_dir]
-# A minimal profile must expose only Imports and their hard dependencies, plus
-# standard R packages and package-check tooling. It is not a minimum-version test.
+# A minimal profile exposes runtime Imports and their dependencies, plus
+# standard R packages and package-check tooling. Binary dependencies need
+# neither their compilers nor the header-only packages listed in LinkingTo.
 args <- commandArgs(trailingOnly = TRUE)
 profile <- if (length(args)) match.arg(args[[1L]], c("complete", "minimal")) else "complete"
 track <- if (length(args) >= 2L) match.arg(args[[2L]], c("current", "baseline")) else "current"
@@ -22,7 +23,8 @@ imports <- parse_deps(desc[1L, "Imports"])
 suggests <- parse_deps(desc[1L, "Suggests"])
 ip <- installed.packages(noCache = TRUE)
 hard <- unique(c(imports, unlist(tools::package_dependencies(imports, db = ip,
-  which = c("Depends", "Imports", "LinkingTo"), recursive = TRUE))))
+  which = c("Depends", "Imports"), recursive = TRUE))))
+if ("LinkingTo" %in% colnames(desc)) hard <- c(hard, parse_deps(desc[1L, "LinkingTo"]))
 hard <- setdiff(hard, c("R", NA_character_, ""))
 required <- c(hard, if (profile == "complete") suggests)
 missing_packages <- setdiff(required, rownames(ip))

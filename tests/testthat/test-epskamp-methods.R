@@ -77,6 +77,7 @@ test_that("declared Ising selection settings survive estimation and resampling",
   base <- quickNet(x, model = "ising", DoNotPlot = TRUE)
   no_rule <- quickNet(x, model = "ising", min_sum = -Inf, DoNotPlot = TRUE)
   expect_equal(no_rule$graph, base$graph, tolerance = 1e-12)
+  expect_identical(quicknet_nct_fit_settings(no_rule), quicknet_nct_fit_settings(base))
   expect_error(NetCompare(base, fit, progressbar = FALSE), "Different Ising selection rules")
   expect_error(quickNet(qn_ising(420L), model = "ising", min_sum = 2, DoNotPlot = TRUE), "violate")
   expect_false(check_input(qn_ising(420L), "ising", min_sum = 2, quiet = TRUE)$ok)

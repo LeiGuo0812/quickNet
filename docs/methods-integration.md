@@ -202,7 +202,9 @@ model operations with no dependency on the original INIT package.
 ### H. GGM fit calibration
 
 In netDFI 1.2.0's audited source, `ggm_dt_sim()` calls the generator with
-`n = 500` regardless of its argument. quickNet uses the public bootnet
+`n = 500` regardless of its argument. Sourcing the upstream function and
+calling it with `iter = 1`, `par_fun = lapply`, and N set to 80, 120 and
+500 produced 500 rows each time. quickNet uses the public bootnet
 Gaussian generator with the requested N and checks the generated row count
 immediately. The generating model may contain specified extra true edges.
 The fitted support stays fixed in every batch. Use a predicted or fitted
@@ -267,6 +269,8 @@ The repeated runs used Linux under WSL, R 4.5.3, psychonetrics 0.17.8,
 mlVAR 0.7.3, mnet 0.1.4, VARcheck 0.1.1, bootnet 1.9.1, IsingFit 0.4
 and graphicalVAR 0.4.1. The [validation CSV](epskamp-validation-summary.csv)
 records per-endpoint numerators, denominators and uncertainty.
+The new workflow test file also ran against development psychonetrics 0.18
+at `e17e7f0ec9ac6134fc65d477dfa5238b1ee2aa8b`.
 
 | Module | Repeated designs and results |
 | --- | --- |
