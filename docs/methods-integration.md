@@ -21,67 +21,12 @@ separate. In repeated validation, count attempts, successful fits, defined
 statistics and available decisions. Compute binomial uncertainty across
 independent repetitions. Treat unsupported backend behavior as unavailable.
 
-## Use the workflows
+## Worked examples
 
-The following examples use only synthetic data. The installation includes the
-data generators under `validation/`. See each help page for dependencies.
-
-```r
-library(quickNet)
-source(system.file("validation", "epskamp-fixtures.R", package = "quickNet"))
-set.seed(130)
-
-# Four waves with shared dynamics and a stationary initial distribution.
-stationarity <- PanelStationarity(qn_panel(), qn_nodes, design = "long", timevar = "time")
-stationarity$table
-
-# Training-sample fit of stationary multilevel VAR observations.
-d <- qn_series(24, 45, mnet = TRUE)
-ml <- LongitudinalNet(d, qn_nodes, day = "day", beep = "time", model = "mlVAR",
-  temporal = "orthogonal", contemporaneous = "orthogonal")
-diagnostics <- LongitudinalCheck(ml, subjects = 1, simulate = TRUE)
-quicknet_report(diagnostics)
-
-# The known recruitment rule required at least one symptom.
-screened <- qn_ising(600)
-screened <- screened[rowSums(screened) >= 1, ]
-fit <- quickNet(screened, model = "ising", min_sum = 1, DoNotPlot = TRUE)
-quicknet_report(fit)$selection$information
-
-# The simulated groups differ only in their lagged structure.
-p <- qn_panel_groups(scenario = "temporal")
-ivpp <- LongitudinalCompare(p, qn_nodes, "id", timevar = "time", groups = "group",
-  control = list(target = "temporal", other_layer = "equal", partial_prune = TRUE))
-ivpp$table
-
-# The two simulated ESM groups have equal fixed effects.
-# Two permutations demonstrate the API and give a coarse null distribution.
-mnet <- LongitudinalCompare(d, qn_nodes, "id", "time", groups = "group",
-  design = "intensive", method = "mnet", control = list(permutations = 2, seed = 32))
-mnet$table
-
-# Two personal trajectories generated with the same coefficients.
-init <- LongitudinalCompare(qn_series(), qn_nodes, "id", timevar = "time",
-  design = "time_series", method = "init")
-init$table
-
-# The second group has inverse temperature 1.55 relative to the first.
-cases <- rbind(transform(qn_ising(), group = "A"), transform(qn_ising(beta = 1.55), group = "B"))
-temperature <- TemperatureNet(cases, letters[1:4], groups = "group", reference = "A")
-temperature$comparisons
-
-# Base model omits a–c. Validate each cutoff under a known true a–c edge.
-calibration <- NetworkFitCalibration(network = qn_ggm(), n = 120, nsim = 10,
-  misspecification = data.frame(from = "a", to = "c", weight = .25),
-  control = list(design_source = "prespecified"))
-calibration$table
-
-# Independent Bernoulli(0.5) nodes yield (1, 2, 1) / 4.
-binary <- NetworkLandscape(list(omega = matrix(0, 2, 2), tau = c(0, 0), beta = 1))
-normal <- NetworkLandscape(list(B = qn_beta(), Sigma = qn_sigma(), nu = c(.15, -.2)))
-binary$table
-normal$table
-```
+The English and Chinese READMEs provide matching examples under the
+corresponding Ising, panel, mlVAR, longitudinal comparison, and follow-up
+analysis sections. Each example generates its own synthetic input.
+[English README](../README.md) · [中文说明](../README.zh-CN.md)
 
 ## Implementation and interpretation
 

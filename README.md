@@ -2,9 +2,9 @@
 
 # quickNet
 
-[Chinese version](README.zh-CN.md)
+[中文](README.zh-CN.md)
 
-`quickNet` provides a compact interface for estimating, plotting, summarizing, and comparing psychological networks in R. The current API returns a unified `quicknet_fit` object, keeps the main legacy function names, and supports cross-sectional, cross-lagged panel, and intensive longitudinal network models.
+`quickNet` provides a compact interface for estimating, plotting, summarizing, and comparing psychological networks in R. The main fitting functions return `quicknet_fit` objects for cross-sectional, cross-lagged panel, and intensive longitudinal network models. The main legacy function names are still available.
 
 ## Installation
 
@@ -32,6 +32,13 @@ devtools::install_local("quickNet-main.zip")
 
 Some models require optional backend packages: `PanelNet(model = "clpn")` requires `glmnet`, `PanelNet(model = "ri_clpm" / "panel_gvar" / "panel_var")` requires `psychonetrics`, `LongitudinalNet(model = "graphicalVAR")` requires `graphicalVAR`, `LongitudinalNet(model = "mlVAR")` requires `mlVAR`, and `LongitudinalNet(model = "psychonetrics_gvar")` requires `psychonetrics`.
 Additional optional modules use `powerly`, `psychonetrics`, `lavaan`, and `MASS` for sample size planning, confirmatory networks, latent/residual networks, and SEM-based panel networks.
+
+The analysis workflows also use optional backends. `PanelStationarity()` needs
+psychonetrics 0.17.5 or later, IVPP and INIT need 0.17.8 or later, and
+`TemperatureNet()` needs 0.15.9 or later. `NetworkFitCalibration()` also uses
+psychonetrics. `LongitudinalCheck()` needs mlVAR 0.7.3 or later and uses
+VARcheck for plots. The experimental mnet comparison needs mnet 0.1.4 or
+later, mlVAR 0.7.3 or later, and callr.
 
 ## Unified Output
 
@@ -89,6 +96,12 @@ summary(fit)
 psychonetrics-backed models, the report includes `fit_indices`, `parameters`,
 `modification_indices`, and `constraints` in addition to the common sample,
 network, edge, and node summaries.
+
+`PanelStationarity()`, `LongitudinalCheck()`, `LongitudinalCompare()`,
+`TemperatureNet()`, `NetworkFitCalibration()`, and `NetworkLandscape()` return
+`quicknet_analysis` objects. Use `summary()` to view the main table, `$status`
+to check the analysis outcome, and `quicknet_report()` to extract reporting
+tables. Each example below identifies additional fields for its workflow.
 
 ## Available Models
 
@@ -398,6 +411,31 @@ fit$edges
 fit$nodes
 ```
 
+#### Ising Models After Total-Score Screening
+
+Use `min_sum` when the inclusion rule sets a known lower bound on the unweighted sum of the modeled 0/1 items. This example keeps records with at least one endorsed item and uses the same cutoff when estimating the Ising network.
+
+```r
+library(quickNet)
+set.seed(4)
+ising_graph <- matrix(0, 4, 4)
+ising_graph[cbind(1:3, 2:4)] <- 0.6
+ising_graph <- ising_graph + t(ising_graph)
+binary_data <- as.data.frame(IsingSampler::IsingSampler(
+  n = 500, graph = ising_graph, thresholds = c(-0.8, -0.4, -0.2, -0.6)
+))
+names(binary_data) <- paste0("x", 1:4)
+screened_data <- binary_data[rowSums(binary_data) >= 1, ]
+head(screened_data)
+
+fit <- quickNet(screened_data, model = "ising", min_sum = 1, DoNotPlot = TRUE)
+
+summary(fit)
+quicknet_report(fit)$selection$information
+```
+
+`ConfirmatoryNet(model = "ising")` also accepts `min_sum`. To record the item names or target population, use `selection = list(min_sum = 1, items = names(screened_data), population = "Target population")`. `Stability()` and `NetCompare()` retain the cutoff from supported fits. With raw binary data in `NetCompare()`, set `binary.data = TRUE` and supply the known cutoff. The correction requires the original selection rule and enough response variation after screening. Omitting the cutoff or setting `min_sum = -Inf` fits the uncorrected model.
+
 ### 5. Ordinal Network
 
 ```r
@@ -521,6 +559,40 @@ panel_gvar$networks$within
 panel_gvar$networks$between
 ```
 
+#### Panel Stationarity
+
+`PanelStationarity()` assesses whether a random-intercept panel model can share parameters across at least three waves. Supply a wide or long panel, or a saved RI-CLPM fit. Use `model = "ri_clpn"` for the GGM parameterization.
+
+```r
+library(quickNet)
+set.seed(130)
+n <- 400
+beta <- matrix(c(0.35, 0.30, -0.08, 0.28), 2)
+innovation <- matrix(c(1, 0.38, 0.38, 1), 2)
+stationary_cov <- matrix(solve(diag(4) - kronecker(beta, beta),
+                               as.vector(innovation)), 2)
+person_mean <- matrix(rnorm(2 * n), n) %*% chol(matrix(c(0.7, 0.15, 0.15, 0.7), 2))
+state <- matrix(rnorm(2 * n), n) %*% chol(stationary_cov)
+panel_data <- do.call(rbind, lapply(1:4, function(wave) {
+  if (wave > 1) {
+    state <<- state %*% t(beta) + matrix(rnorm(2 * n), n) %*% chol(innovation)
+  }
+  values <- state + person_mean
+  data.frame(id = seq_len(n), wave = wave, x = values[, 1], y = values[, 2])
+}))
+head(panel_data)
+
+stationarity <- PanelStationarity(
+  panel_data, nodes = c("x", "y"), idvar = "id",
+  timevar = "wave", design = "long"
+)
+
+summary(stationarity)
+stationarity$status
+```
+
+The table records the decision at each step. Rejection of equality for the lagged effects ends the search. Later steps can release constraints as the search proceeds. Select the decision rule with `criterion = "Chisq"`, `"AIC"`, or `"BIC"`.
+
 ### 9. graphicalVAR Intensive Longitudinal Network
 
 `LongitudinalNet()` expects long-format data with a subject ID. The `day` and `beep` variables are optional; when supplied, they define day boundaries and measurement order. See the [data and time validation record](docs/data-time-validation.md) for backend-specific handling.
@@ -631,6 +703,45 @@ summary(mlvar_fit)
 mlvar_fit$edges
 mlvar_fit$nodes
 ```
+
+#### Diagnostics for Fitted mlVAR Models
+
+`LongitudinalCheck()` aligns observed, predicted, and residual series for selected participants in an mlVAR fit. Set `simulate = TRUE` to request new trajectories from the fitted model.
+
+```r
+library(quickNet)
+set.seed(130)
+n <- 24L
+time <- 45L
+person_mean <- matrix(rnorm(n * 2, sd = 0.65), n)
+person_slopes <- matrix(rnorm(n * 4, sd = 0.09), 4)
+beta <- matrix(c(0.35, 0.30, -0.08, 0.28), 2)
+innovation <- matrix(c(1, 0.38, 0.38, 1), 2)
+esm_data <- do.call(rbind, lapply(seq_len(n), function(person) {
+  slopes <- beta + matrix(person_slopes[, person], 2)
+  values <- matrix(rnorm(2 * (time + 50)), ncol = 2) %*% chol(innovation)
+  for (i in 2:nrow(values)) {
+    values[i, ] <- drop(slopes %*% values[i - 1, ]) + values[i, ]
+  }
+  values <- sweep(tail(values, time), 2, person_mean[person, ], "+")
+  data.frame(id = person, day = 1L, beep = seq_len(time),
+             group = if (person %% 2L == 1L) "A" else "B",
+             x = values[, 1], y = values[, 2])
+}))
+head(esm_data)
+
+mlvar_fit <- LongitudinalNet(
+  esm_data, vars = c("x", "y"), id = "id", day = "day", beep = "beep",
+  model = "mlVAR", temporal = "orthogonal", contemporaneous = "orthogonal"
+)
+diagnostics <- LongitudinalCheck(mlvar_fit, subjects = 1, simulate = TRUE)
+
+summary(diagnostics)
+diagnostics$dynamic_stability
+plot(diagnostics)
+```
+
+The summary reports in-sample errors. Use `dynamic_stability` to inspect participant-level stability and `plot()` to view the trajectories and residuals with VARcheck. Day boundaries and missing occasions remain separate segments.
 
 ### 12. Network Power and Sample Size Planning
 
@@ -989,34 +1100,6 @@ meta_gvar$networks$temporal
 meta_gvar$networks$contemporaneous
 ```
 
-## Specialized network workflows
-
-| Question | Entry point | Supported design |
-| --- | --- | --- |
-| Can panel dynamics be pooled across waves? | [PanelStationarity()](man/PanelStationarity.Rd) | RI-CLPM and RI-CLPN with at least three waves. The temporal constraint gates pooling. Later constraints can be released. |
-| Where do fitted VAR trajectories disagree with the observations? | [LongitudinalCheck()](man/LongitudinalCheck.Rd) | Fitted mlVAR models. Subject-aligned observations, predictions, residuals and optional native resimulation. Plots use VARcheck. |
-| Was the binary sample screened on a known total score? | [quickNet()](man/quickNet.Rd), [ConfirmatoryNet()](man/ConfirmatoryNet.Rd) | A known lower bound on the unweighted 0/1 node sum. Stability and Ising network comparison retain the fitted cutoff. |
-| Which dynamic layers are equal across known groups or individuals? | [LongitudinalCompare()](man/LongitudinalCompare.Rd) | IVPP for long panels and personal series. INIT-style overall or layer comparisons for personal series. Local partial-pruning results are exploratory. |
-| Do fixed temporal or contemporaneous coefficients differ across two known ESM groups? | [LongitudinalCompare(method = "mnet")](man/LongitudinalCompare.Rd) | Experimental, lag 1 only. Independent groups and paired within-person conditions. Raw and adjusted-for-Monte-Carlo-sampling p-values are retained separately. |
-| Do two independent binary groups have different relative temperatures? | [TemperatureNet()](man/TemperatureNet.Rd) | Binary multi-group Ising with an explicit reference and shared nonzero anchor. Sparse and partial searches are experimental. |
-| What CFI, TLI, RMSEA and SRMR thresholds apply to this Gaussian design? | [NetworkFitCalibration()](man/NetworkFitCalibration.Rd) | Continuous data with a fixed GGM support and specified omitted edges. Separate draws validate each threshold. |
-| What is the stationary distribution of a score? | [NetworkLandscape()](man/NetworkLandscape.Rd) | Exact small Ising enumeration or an analytic within-person Gaussian VAR(1) distribution. |
-
-The analysis results support `summary()`, `plot()` where a diagnostic is available,
-and `quicknet_report()`. Synthetic examples for each entry point and the
-validation settings are in the [methods integration guide](docs/methods-integration.md).
-
-```r
-library(quickNet)
-
-# Known truth: two independent Bernoulli(0.5) nodes.
-landscape <- NetworkLandscape(list(
-  omega = matrix(0, 2, 2), tau = c(0, 0), beta = 1
-), split = 1)
-landscape$table
-quicknet_report(landscape)
-```
-
 ## Common Follow-Up Analyses
 
 ### Centrality and Bridge Centrality
@@ -1373,6 +1456,8 @@ reference implementation. [Wu et al. (2026)](https://arxiv.org/abs/2607.00915v2)
 
 ### Network Comparison
 
+#### Cross-Sectional Network Comparison
+
 ```r
 library(quickNet)
 set.seed(21)
@@ -1399,6 +1484,191 @@ plot(plots$diff_plot)
 `paired = TRUE` follows `NetworkComparisonTest::NCT`; row i must identify the
 same participant in both inputs. Method assumptions and permutation provenance
 are recorded in `comparison$info$permutation`; see [source and validation](docs/paired-nct-validation.md).
+
+#### Longitudinal Network Comparison With IVPP
+
+`LongitudinalCompare(method = "ivpp")` compares temporal and contemporaneous parameters across panel groups or across individual time series. The example simulates two panel groups with different cross-lagged effects and follows the comparison with partial pruning.
+
+```r
+library(quickNet)
+set.seed(42)
+beta <- matrix(c(0.35, 0.30, -0.08, 0.28), 2)
+innovation <- matrix(c(1, 0.38, 0.38, 1), 2)
+simulate_panel <- function(n, beta, group, start_id = 0) {
+  stationary_cov <- matrix(solve(diag(4) - kronecker(beta, beta),
+                                 as.vector(innovation)), 2)
+  person_mean <- matrix(rnorm(2 * n, sd = 0.65), n)
+  state <- matrix(rnorm(2 * n), n) %*% chol(stationary_cov)
+  do.call(rbind, lapply(1:4, function(wave) {
+    if (wave > 1) {
+      state <<- state %*% t(beta) + matrix(rnorm(2 * n), n) %*% chol(innovation)
+    }
+    values <- state + person_mean
+    data.frame(id = start_id + seq_len(n), wave = wave, group = group,
+               x = values[, 1], y = values[, 2])
+  }))
+}
+group_a <- simulate_panel(180, beta, "A")
+beta[2, 1] <- -0.35
+panel_data <- rbind(group_a, simulate_panel(180, beta, "B", start_id = 180))
+head(panel_data)
+
+ivpp <- LongitudinalCompare(
+  panel_data, vars = c("x", "y"), idvar = "id", timevar = "wave", groups = "group",
+  design = "panel", method = "ivpp",
+  control = list(target = "temporal", other_layer = "equal", partial_prune = TRUE)
+)
+
+summary(ivpp)
+ivpp$primary
+ivpp$status
+```
+
+The table identifies the constrained and unconstrained model for each comparison. For personal time series, use `design = "time_series"` and identify each series through `idvar`. Equality constraints use the raw lag coefficients in `beta`. PDC values use a different scale. Interpret locally released parameters as exploratory findings.
+
+#### Individual Network Invariance With INIT
+
+`LongitudinalCompare(method = "init")` compares models that share parameters across separate personal time series. Assign each series its own identifier and keep its measurement indices.
+
+```r
+library(quickNet)
+set.seed(41)
+simulate_series <- function(id, lagged_effect) {
+  beta <- matrix(c(0.35, lagged_effect, 0, 0.28), 2)
+  values <- matrix(rnorm(700), ncol = 2)
+  for (i in 2:nrow(values)) {
+    values[i, ] <- drop(beta %*% values[i - 1, ]) + values[i, ]
+  }
+  values <- tail(values, 300)
+  data.frame(id = id, time = seq_len(nrow(values)), x = values[, 1], y = values[, 2])
+}
+series_data <- rbind(simulate_series(1, 0.3), simulate_series(2, -0.35))
+head(series_data)
+
+init <- LongitudinalCompare(
+  series_data, vars = c("x", "y"), idvar = "id", timevar = "time",
+  design = "time_series", method = "init"
+)
+
+summary(init)
+init$primary
+```
+
+The saturated comparison defaults to AIC. With `control = list(structure = "pruned")`, the default is BIC on the shared edge support. For a single-layer comparison, set `control$target` to `"temporal"` or `"contemporaneous"`.
+
+#### Fixed Effects in Two Intensive Longitudinal Groups
+
+The experimental `LongitudinalCompare(method = "mnet")` workflow compares fixed lag-1 and contemporaneous coefficients in two known groups. For independent groups, permutation reassigns whole participants. With `control = list(paired = TRUE)`, it exchanges conditions within each participant.
+
+```r
+library(quickNet)
+set.seed(130)
+n <- 24L
+time <- 45L
+person_mean <- matrix(rnorm(n * 2, sd = 0.65), n)
+person_slopes <- matrix(rnorm(n * 4, sd = 0.09), 4)
+beta <- matrix(c(0.35, 0.30, -0.08, 0.28), 2)
+innovation <- matrix(c(1, 0.38, 0.38, 1), 2)
+esm_data <- do.call(rbind, lapply(seq_len(n), function(person) {
+  slopes <- beta + matrix(person_slopes[, person], 2)
+  values <- matrix(rnorm(2 * (time + 50)), ncol = 2) %*% chol(innovation)
+  for (i in 2:nrow(values)) {
+    values[i, ] <- drop(slopes %*% values[i - 1, ]) + values[i, ]
+  }
+  values <- sweep(tail(values, time), 2, person_mean[person, ], "+")
+  data.frame(id = person, day = 1L, beep = seq_len(time),
+             group = if (person %% 2L == 1L) "A" else "B",
+             x = values[, 1], y = values[, 2])
+}))
+head(esm_data)
+
+mnet_comparison <- LongitudinalCompare(
+  esm_data, vars = c("x", "y"), idvar = "id", dayvar = "day", beepvar = "beep",
+  groups = "group", design = "intensive", method = "mnet",
+  control = list(permutations = 2, seed = 32)
+)
+
+summary(mnet_comparison)
+mnet_comparison$status
+```
+
+The two permutations illustrate the interface. The table retains the backend's `p_native` and the Monte Carlo `p_mc`. A corrected p-value requires a valid statistic for every draw. Check `status` and the number of successful permutations before interpreting the differences.
+
+### Relative Temperature in Binary Networks
+
+`TemperatureNet()` estimates relative Ising temperature in two independent groups with identical binary coding. It fixes the reference group's inverse temperature to 1 and uses at least one shared nonzero parameter to identify the scale.
+
+```r
+library(quickNet)
+set.seed(130)
+states <- as.matrix(expand.grid(a = 0:1, b = 0:1, c = 0:1, d = 0:1))
+ising_graph <- matrix(c(0, .72, 0, .4, .72, 0, -.5, 0,
+                        0, -.5, 0, .7, .4, 0, .7, 0), 4)
+thresholds <- c(-0.4, 0.3, -0.25, 0.1)
+simulate_group <- function(beta, group) {
+  log_weight <- beta * (drop(states %*% thresholds) +
+    rowSums((states %*% ising_graph) * states) / 2)
+  selected <- sample.int(nrow(states), 1200, replace = TRUE,
+                         prob = exp(log_weight - max(log_weight)))
+  data.frame(states[selected, ], group = group)
+}
+binary_data <- rbind(simulate_group(1, "A"), simulate_group(1.55, "B"))
+head(binary_data)
+
+temperature <- TemperatureNet(
+  binary_data, vars = c("a", "b", "c", "d"), groups = "group", reference = "A"
+)
+
+summary(temperature)
+temperature$comparisons
+```
+
+The summary reports inverse temperature `beta` and temperature `1 / beta`. The default dense model shares edges and leaves thresholds free across groups. Sparse and partially pruned estimates are experimental, and their output leaves post-selection p-values and intervals unavailable.
+
+### Fit-Index Calibration for Gaussian Networks
+
+`NetworkFitCalibration()` calibrates CFI, TLI, RMSEA, and SRMR under a continuous Gaussian network and a specified sample size. Each cutoff is assessed in separate simulation draws. Supply omitted edges to examine how often the index detects that type of misspecification.
+
+```r
+library(quickNet)
+network <- matrix(c(0, 0.25, 0, 0.25, 0, 0.2, 0, 0.2, 0), 3)
+dimnames(network) <- list(c("a", "b", "c"), c("a", "b", "c"))
+
+calibration <- NetworkFitCalibration(
+  network = network, n = 120, nsim = 10, seed = 24,
+  misspecification = data.frame(from = "a", to = "c", weight = 0.25),
+  control = list(design_source = "prespecified")
+)
+
+summary(calibration)
+table(calibration$draws$scenario, calibration$draws$fit_success)
+```
+
+This small run illustrates the workflow. The cutoff, achieved specificity, and sensitivity depend on the specified network, sample size, and misspecification scenario. Use `draws` to inspect fitted replicates and failures.
+
+### Stationary Score Distributions
+
+`NetworkLandscape()` summarizes a model-implied score distribution. Small Ising networks use exact enumeration. Stable Gaussian VAR(1) models use the analytic within-person stationary distribution.
+
+```r
+library(quickNet)
+ising_landscape <- NetworkLandscape(list(
+  omega = matrix(0, 2, 2), tau = c(0, 0), beta = 1
+), split = 1)
+ising_landscape$table
+plot(ising_landscape)
+
+var_landscape <- NetworkLandscape(list(
+  B = matrix(c(0.35, 0.30, -0.08, 0.28), 2),
+  Sigma = matrix(c(1, 0.38, 0.38, 1), 2), nu = c(0.15, -0.20)
+))
+summary(var_landscape)
+quicknet_report(var_landscape)
+```
+
+The Ising example has two independent Bernoulli(0.5) nodes, so the probabilities for totals 0, 1, and 2 are 0.25, 0.50, and 0.25. `split` defines score regions. For the Gaussian example, `nu` supplies the intercept and the function derives the stationary mean.
+
+See the [methods and validation notes](docs/methods-integration.md) for study designs, comparison details, and reproducible checks.
 
 ### Export Plots and Tables
 
@@ -1451,10 +1721,23 @@ If you use `quickNet` in academic work, cite the package and the method referenc
 - Literature-compatible Ising simulation engine: Epskamp, S. (2026). *IsingSampler: Sampling Methods and Distribution Functions for the Ising Model* (R package version 0.5.0). https://doi.org/10.32614/CRAN.package.IsingSampler
 - Interpreting centrality cautiously: Bringmann, L. F., Elmer, T., Epskamp, S., Krause, R. W., Schoch, D., Wichers, M., Wigman, J. T. W., & Snippe, E. (2019). What do centrality measures measure in psychological networks? *Journal of Abnormal Psychology, 128*(8), 892-903. https://doi.org/10.1037/abn0000446
 
+- Random-intercept panel stationarity. Epskamp, S., Park, H., Du, X., Majeed, N. M., & Isvoranu, A.-M. (2026). From RI-CLPM to panelGVAR: Evaluating stationarity in network modeling of panel data. *PsyArXiv preprint*. [DOI](https://doi.org/10.31234/osf.io/f4ypz_v1)
+- Longitudinal VAR diagnostics. Haslbeck, J. M. B., Jongerling, J., Siepe, B. S., Epskamp, S., & Waldorp, L. J. (2026). Model checking for vector autoregressive models. *PsyArXiv preprint*. [DOI](https://doi.org/10.31234/osf.io/k6uz4_v3)
+- Ising selection after total-score screening. Boot, J., de Ron, J., Haslbeck, J., & Epskamp, S. (2025). Correcting for selection bias after conditioning on a sum score in the Ising model. *Behavior Research Methods, 57*(12), 341. [DOI](https://doi.org/10.3758/s13428-025-02820-1)
+- Panel and time-series network comparison with IVPP. Du, X., Urnes Johnson, S., & Epskamp, S. (2026). The invariance partial pruning approach to the network comparison in time-series and panel data. *Psychological Methods, 31*(4), 749–767. [DOI](https://doi.org/10.1037/met0000824)
+- Individual Network Invariance Test. Hoekstra, R. H. A., Epskamp, S., Nierenberg, A. A., Borsboom, D., & McNally, R. J. (2026). Testing similarity in longitudinal networks: The Individual Network Invariance Test. *Psychological Methods, 31*(5), 844–870. [DOI](https://doi.org/10.1037/met0000638)
+- Multilevel VAR group comparison. Haslbeck, J. M. B., Epskamp, S., & Waldorp, L. J. (2025). Testing for group differences in multilevel vector autoregressive models. *Behavior Research Methods, 57*(3), 100. [DOI](https://doi.org/10.3758/s13428-024-02541-x)
+- Relative Ising temperature. Kong, Y., & Epskamp, S. (2026). Estimating network temperature through multi-group Ising modeling. *PsyArXiv preprint*. [DOI](https://doi.org/10.31234/osf.io/deu2p_v1)
+- Simulation-based GGM fit cutoffs. Du, X., & Epskamp, S. (2026). Dynamical fit index cutoffs for Gaussian graphical models. *PsyArXiv preprint*. [DOI](https://doi.org/10.31234/osf.io/5wj2y_v2)
+- Stationary landscapes for idiographic network models. Hoekstra, R. H. A., de Ron, J., Epskamp, S., Robinaugh, D. J., & Borsboom, D. (2026). Mapping the dynamics of idiographic network models to the network theory of psychopathology. *Behavior Research Methods, 58*(5), 130. [DOI](https://doi.org/10.3758/s13428-026-03009-w)
+- Stability landscapes of Ising networks. Cui, J., Lunansky, G., Lichtwarck-Aschoff, A., Mendoza, N. B., & Hasselman, F. (2026). Quantifying the stability landscapes of psychological networks. *Behavior Research Methods, 58*(3), 68. [DOI](https://doi.org/10.3758/s13428-025-02917-7)
+
 ## Changelog
 
 ### Development version
 
+- Added panel stationarity checks, mlVAR diagnostics, and longitudinal network comparison with IVPP, INIT, and experimental mnet fixed-effect tests.
+- Added Ising total-score selection correction, two-group relative temperature, GGM fit-index calibration, and stationary score distributions.
 - Introduced the unified `quicknet_fit` object for cross-sectional and longitudinal network models.
 - Extended cross-sectional support to EBICglasso, correlation, partial correlation, Ising, ordinal, and MGM networks through a consistent `quickNet()` interface.
 - Added longitudinal modeling interfaces: `PanelNet()` for cross-lagged panel networks and `LongitudinalNet()` for `graphicalVAR` and `mlVAR` models.

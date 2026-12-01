@@ -4,7 +4,7 @@
 
 [English version](README.md)
 
-`quickNet` 提供一组快速估计、绘制、汇总和比较心理网络的 R 接口。当前版本统一返回 `quicknet_fit` 对象，旧接口名称仍可使用，同时支持横断面网络、横滞后面板网络和密集纵向网络。
+`quickNet` 提供一组快速估计、绘制、汇总和比较心理网络的 R 接口。主要建模函数返回 `quicknet_fit` 对象，旧接口名称仍可使用，同时支持横断面网络、横滞后面板网络和密集纵向网络。
 
 ## 安装
 
@@ -32,6 +32,12 @@ devtools::install_local("quickNet-main.zip")
 
 部分模型依赖可选后端包：`PanelNet(model = "clpn")` 需要 `glmnet`，`PanelNet(model = "ri_clpm" / "panel_gvar" / "panel_var")` 需要 `psychonetrics`，`LongitudinalNet(model = "graphicalVAR")` 需要 `graphicalVAR`，`LongitudinalNet(model = "mlVAR")` 需要 `mlVAR`，`LongitudinalNet(model = "psychonetrics_gvar")` 需要 `psychonetrics`。
 其他扩展模块会使用可选后端包：`powerly`、`psychonetrics`、`lavaan` 和 `MASS` 分别用于样本量规划、验证性网络、潜变量/残差网络和 SEM 面板网络。
+
+分析接口也使用可选后端。`PanelStationarity()` 需要 psychonetrics 0.17.5 或更新版本，
+IVPP 和 INIT 需要 0.17.8 或更新版本，`TemperatureNet()` 需要 0.15.9 或更新版本。
+`NetworkFitCalibration()` 也使用 psychonetrics。`LongitudinalCheck()` 需要
+mlVAR 0.7.3 或更新版本，绘图使用 VARcheck。实验性 mnet 比较需要 mnet 0.1.4
+或更新版本、mlVAR 0.7.3 或更新版本及 callr。
 
 ## 统一输出对象
 
@@ -88,6 +94,11 @@ summary(fit)
 psychonetrics 的模型，报告会在常规样本、网络、边和节点摘要之外，
 额外包含 `fit_indices`、`parameters`、`modification_indices` 和
 `constraints`。
+
+`PanelStationarity()`、`LongitudinalCheck()`、`LongitudinalCompare()`、
+`TemperatureNet()`、`NetworkFitCalibration()` 和 `NetworkLandscape()` 返回
+`quicknet_analysis` 对象。用 `summary()` 查看主要结果表，用 `$status` 检查分析状态，
+用 `quicknet_report()` 提取汇报结果。各节示例还展示了对应分析的其他常用字段。
 
 ## 可用模型
 
@@ -382,6 +393,31 @@ fit$edges
 fit$nodes
 ```
 
+#### 总分筛选后的 Ising 网络
+
+研究按建模条目的 0/1 未加权总分筛选样本时，用 `min_sum` 指定已知的纳入下限。下面保留至少有一项取值为 1 的观测，并在估计 Ising 网络时使用同一阈值。
+
+```r
+library(quickNet)
+set.seed(4)
+ising_graph <- matrix(0, 4, 4)
+ising_graph[cbind(1:3, 2:4)] <- 0.6
+ising_graph <- ising_graph + t(ising_graph)
+binary_data <- as.data.frame(IsingSampler::IsingSampler(
+  n = 500, graph = ising_graph, thresholds = c(-0.8, -0.4, -0.2, -0.6)
+))
+names(binary_data) <- paste0("x", 1:4)
+screened_data <- binary_data[rowSums(binary_data) >= 1, ]
+head(screened_data)
+
+fit <- quickNet(screened_data, model = "ising", min_sum = 1, DoNotPlot = TRUE)
+
+summary(fit)
+quicknet_report(fit)$selection$information
+```
+
+`ConfirmatoryNet(model = "ising")` 也接受 `min_sum`。要同时记录条目名称或目标总体，可使用 `selection = list(min_sum = 1, items = names(screened_data), population = "目标总体")`。`Stability()` 和 `NetCompare()` 会沿用支持的拟合对象中记录的阈值。对原始二分类数据调用 `NetCompare()` 时，设置 `binary.data = TRUE` 并给出已知阈值。修正依赖原始筛选规则和筛选后各条目的有效变异。省略筛选下界或设为 `min_sum = -Inf` 时，使用未修正的估计。
+
 ### 5. 有序分类网络
 
 ```r
@@ -505,6 +541,40 @@ panel_gvar$networks$within
 panel_gvar$networks$between
 ```
 
+#### 面板网络平稳性检验
+
+`PanelStationarity()` 检查至少三个波次的随机截距面板模型能否跨波次共享参数。可以传入宽格式面板、长格式面板或已保存的 RI-CLPM 拟合对象。同期结构采用 GGM 参数化时，设置 `model = "ri_clpn"`。
+
+```r
+library(quickNet)
+set.seed(130)
+n <- 400
+beta <- matrix(c(0.35, 0.30, -0.08, 0.28), 2)
+innovation <- matrix(c(1, 0.38, 0.38, 1), 2)
+stationary_cov <- matrix(solve(diag(4) - kronecker(beta, beta),
+                               as.vector(innovation)), 2)
+person_mean <- matrix(rnorm(2 * n), n) %*% chol(matrix(c(0.7, 0.15, 0.15, 0.7), 2))
+state <- matrix(rnorm(2 * n), n) %*% chol(stationary_cov)
+panel_data <- do.call(rbind, lapply(1:4, function(wave) {
+  if (wave > 1) {
+    state <<- state %*% t(beta) + matrix(rnorm(2 * n), n) %*% chol(innovation)
+  }
+  values <- state + person_mean
+  data.frame(id = seq_len(n), wave = wave, x = values[, 1], y = values[, 2])
+}))
+head(panel_data)
+
+stationarity <- PanelStationarity(
+  panel_data, nodes = c("x", "y"), idvar = "id",
+  timevar = "wave", design = "long"
+)
+
+summary(stationarity)
+stationarity$status
+```
+
+结果表记录每一步的判断。滞后效应的跨波次等值约束被拒绝时，搜索停止。后续步骤可根据结果释放相应约束并继续。可通过 `criterion = "Chisq"`、`"AIC"` 或 `"BIC"` 选择比较准则。
+
 ### 9. graphicalVAR 密集纵向网络
 
 `LongitudinalNet()` 使用长格式数据，需要个体 ID。`day` 和 `beep` 可选，提供时用于确定日期边界和测量顺序。各后端的处理方式见[数据与时间核验](docs/data-time-validation.md)。
@@ -615,6 +685,45 @@ summary(mlvar_fit)
 mlvar_fit$edges
 mlvar_fit$nodes
 ```
+
+#### mlVAR 拟合诊断
+
+`LongitudinalCheck()` 按受试者和测量时点对齐 mlVAR 拟合对象的观测值、预测值与残差。设置 `simulate = TRUE` 可基于拟合模型生成新轨迹。
+
+```r
+library(quickNet)
+set.seed(130)
+n <- 24L
+time <- 45L
+person_mean <- matrix(rnorm(n * 2, sd = 0.65), n)
+person_slopes <- matrix(rnorm(n * 4, sd = 0.09), 4)
+beta <- matrix(c(0.35, 0.30, -0.08, 0.28), 2)
+innovation <- matrix(c(1, 0.38, 0.38, 1), 2)
+esm_data <- do.call(rbind, lapply(seq_len(n), function(person) {
+  slopes <- beta + matrix(person_slopes[, person], 2)
+  values <- matrix(rnorm(2 * (time + 50)), ncol = 2) %*% chol(innovation)
+  for (i in 2:nrow(values)) {
+    values[i, ] <- drop(slopes %*% values[i - 1, ]) + values[i, ]
+  }
+  values <- sweep(tail(values, time), 2, person_mean[person, ], "+")
+  data.frame(id = person, day = 1L, beep = seq_len(time),
+             group = if (person %% 2L == 1L) "A" else "B",
+             x = values[, 1], y = values[, 2])
+}))
+head(esm_data)
+
+mlvar_fit <- LongitudinalNet(
+  esm_data, vars = c("x", "y"), id = "id", day = "day", beep = "beep",
+  model = "mlVAR", temporal = "orthogonal", contemporaneous = "orthogonal"
+)
+diagnostics <- LongitudinalCheck(mlvar_fit, subjects = 1, simulate = TRUE)
+
+summary(diagnostics)
+diagnostics$dynamic_stability
+plot(diagnostics)
+```
+
+汇总表给出样本内预测误差。`dynamic_stability` 记录个体动态的稳定性，`plot()` 通过 VARcheck 展示轨迹和残差。跨日和缺测造成的断点会保留在时间序列分段中。
 
 ### 12. 网络统计功效和样本量规划
 
@@ -959,33 +1068,6 @@ meta_gvar$networks$temporal
 meta_gvar$networks$contemporaneous
 ```
 
-## 专项网络分析
-
-| 研究问题 | 入口 | 支持的设计 |
-| --- | --- | --- |
-| 能否将多个波次的面板动态结构合并？ | [PanelStationarity()](man/PanelStationarity.Rd) | 至少三波的 RI-CLPM 或 RI-CLPN。先检验时间滞后结构，后续被拒绝的约束可释放。 |
-| 拟合出的 VAR 轨迹在哪些位置偏离了观测？ | [LongitudinalCheck()](man/LongitudinalCheck.Rd) | mlVAR。按人对齐观测、预测、残差和可选的原生再模拟。绘图使用 VARcheck。 |
-| 二元样本是否经过已知总分筛选？ | [quickNet()](man/quickNet.Rd)、[ConfirmatoryNet()](man/ConfirmatoryNet.Rd) | 建模条目未加权 0/1 总分的已知下界。稳定性与 Ising 网络比较保留拟合时的阈值。 |
-| 两组或多个个人网络的哪一层相等？ | [LongitudinalCompare()](man/LongitudinalCompare.Rd) | IVPP 支持长格式面板和个人时间序列。INIT 对应的整体或分层比较支持个人时间序列。局部部分剪枝用于探索。 |
-| ESM 两组的固定滞后或同期系数是否不同？ | [LongitudinalCompare(method = "mnet")](man/LongitudinalCompare.Rd) | 实验性，仅一阶滞后。支持独立组和被试内配对条件，分别保留原生和 Monte Carlo 修正的 p 值。 |
-| 两个独立二元组的相对温度是否相同？ | [TemperatureNet()](man/TemperatureNet.Rd) | 多组 Ising，显式设参照组和共享非零锚点。稀疏与部分剪枝为实验性。 |
-| 这个高斯设计的 CFI、TLI、RMSEA 和 SRMR 阈值是多少？ | [NetworkFitCalibration()](man/NetworkFitCalibration.Rd) | 连续高斯数据、固定 GGM 支持和指定漏边。用独立模拟批次评估各指标阈值。 |
-| 总分的稳态分布是什么？ | [NetworkLandscape()](man/NetworkLandscape.Rd) | 小型 Ising 精确枚举，或稳定个体内高斯 VAR(1) 的解析计算。 |
-
-分析结果可以通过 `summary()`、适用的 `plot()` 和 `quicknet_report()`
-查看。各入口的合成数据示例、支持范围和复现命令见[方法整合说明](docs/methods-integration.md)。
-
-```r
-library(quickNet)
-
-# 真值为两个独立的 Bernoulli(0.5) 节点。
-landscape <- NetworkLandscape(list(
-  omega = matrix(0, 2, 2), tau = c(0, 0), beta = 1
-), split = 1)
-landscape$table
-quicknet_report(landscape)
-```
-
 ## 常用后续分析
 
 ### 中心性和桥接中心性
@@ -1327,6 +1409,8 @@ print(get_perturbation_plot(
 
 ### 网络比较
 
+#### 横断面网络比较
+
 ```r
 library(quickNet)
 set.seed(21)
@@ -1353,6 +1437,191 @@ plot(plots$diff_plot)
 `paired = TRUE` 沿用 `NetworkComparisonTest::NCT`；两组第 i 行必须为同一受试者。
 方法适用条件和置换来源保存在 `comparison$info$permutation`，
 详细来源及验证见 [配对 NCT 核验](docs/paired-nct-validation.md)。
+
+#### 使用 IVPP 比较纵向网络
+
+`LongitudinalCompare(method = "ivpp")` 比较面板组或个人时间序列的滞后与同期参数。下面模拟两个具有不同横滞后效应的面板组，并在模型比较后进行部分剪枝。
+
+```r
+library(quickNet)
+set.seed(42)
+beta <- matrix(c(0.35, 0.30, -0.08, 0.28), 2)
+innovation <- matrix(c(1, 0.38, 0.38, 1), 2)
+simulate_panel <- function(n, beta, group, start_id = 0) {
+  stationary_cov <- matrix(solve(diag(4) - kronecker(beta, beta),
+                                 as.vector(innovation)), 2)
+  person_mean <- matrix(rnorm(2 * n, sd = 0.65), n)
+  state <- matrix(rnorm(2 * n), n) %*% chol(stationary_cov)
+  do.call(rbind, lapply(1:4, function(wave) {
+    if (wave > 1) {
+      state <<- state %*% t(beta) + matrix(rnorm(2 * n), n) %*% chol(innovation)
+    }
+    values <- state + person_mean
+    data.frame(id = start_id + seq_len(n), wave = wave, group = group,
+               x = values[, 1], y = values[, 2])
+  }))
+}
+group_a <- simulate_panel(180, beta, "A")
+beta[2, 1] <- -0.35
+panel_data <- rbind(group_a, simulate_panel(180, beta, "B", start_id = 180))
+head(panel_data)
+
+ivpp <- LongitudinalCompare(
+  panel_data, vars = c("x", "y"), idvar = "id", timevar = "wave", groups = "group",
+  design = "panel", method = "ivpp",
+  control = list(target = "temporal", other_layer = "equal", partial_prune = TRUE)
+)
+
+summary(ivpp)
+ivpp$primary
+ivpp$status
+```
+
+结果表列出每项比较对应的受约束模型和无约束模型。比较个人时间序列时，使用 `design = "time_series"`，并用 `idvar` 标识各序列。等值约束施加在原始滞后系数 `beta` 上，PDC 采用另一种尺度。部分剪枝释放的参数用于探索组间差异。
+
+#### 使用 INIT 比较个人网络
+
+`LongitudinalCompare(method = "init")` 比较不同个人时间序列能否共享网络参数。每条序列使用独立的标识，并保留原测量时点。
+
+```r
+library(quickNet)
+set.seed(41)
+simulate_series <- function(id, lagged_effect) {
+  beta <- matrix(c(0.35, lagged_effect, 0, 0.28), 2)
+  values <- matrix(rnorm(700), ncol = 2)
+  for (i in 2:nrow(values)) {
+    values[i, ] <- drop(beta %*% values[i - 1, ]) + values[i, ]
+  }
+  values <- tail(values, 300)
+  data.frame(id = id, time = seq_len(nrow(values)), x = values[, 1], y = values[, 2])
+}
+series_data <- rbind(simulate_series(1, 0.3), simulate_series(2, -0.35))
+head(series_data)
+
+init <- LongitudinalCompare(
+  series_data, vars = c("x", "y"), idvar = "id", timevar = "time",
+  design = "time_series", method = "init"
+)
+
+summary(init)
+init$primary
+```
+
+饱和模型默认按 AIC 比较。设置 `control = list(structure = "pruned")` 后，默认在共同边集合上按 BIC 比较。仅比较一个网络层时，可将 `control$target` 设为 `"temporal"` 或 `"contemporaneous"`。
+
+#### 两组密集纵向数据的固定效应比较
+
+实验性接口 `LongitudinalCompare(method = "mnet")` 比较两个已知组的一阶滞后和同期固定效应。独立组按受试者整体置换组别，设置 `control = list(paired = TRUE)` 后则在受试者内交换条件。
+
+```r
+library(quickNet)
+set.seed(130)
+n <- 24L
+time <- 45L
+person_mean <- matrix(rnorm(n * 2, sd = 0.65), n)
+person_slopes <- matrix(rnorm(n * 4, sd = 0.09), 4)
+beta <- matrix(c(0.35, 0.30, -0.08, 0.28), 2)
+innovation <- matrix(c(1, 0.38, 0.38, 1), 2)
+esm_data <- do.call(rbind, lapply(seq_len(n), function(person) {
+  slopes <- beta + matrix(person_slopes[, person], 2)
+  values <- matrix(rnorm(2 * (time + 50)), ncol = 2) %*% chol(innovation)
+  for (i in 2:nrow(values)) {
+    values[i, ] <- drop(slopes %*% values[i - 1, ]) + values[i, ]
+  }
+  values <- sweep(tail(values, time), 2, person_mean[person, ], "+")
+  data.frame(id = person, day = 1L, beep = seq_len(time),
+             group = if (person %% 2L == 1L) "A" else "B",
+             x = values[, 1], y = values[, 2])
+}))
+head(esm_data)
+
+mnet_comparison <- LongitudinalCompare(
+  esm_data, vars = c("x", "y"), idvar = "id", dayvar = "day", beepvar = "beep",
+  groups = "group", design = "intensive", method = "mnet",
+  control = list(permutations = 2, seed = 32)
+)
+
+summary(mnet_comparison)
+mnet_comparison$status
+```
+
+示例仅用两次置换演示接口。结果表同时保留后端的 `p_native` 和蒙特卡洛修正后的 `p_mc`。计算修正 p 值要求每次置换都得到有效统计量。解读组间差异前，先查看 `status` 和成功置换数。
+
+### 二分类网络的相对温度
+
+`TemperatureNet()` 估计两个独立组的相对 Ising 温度。两组必须采用相同的二分类编码。参照组的逆温度固定为 1，尺度识别至少需要一个两组共享的非零参数。
+
+```r
+library(quickNet)
+set.seed(130)
+states <- as.matrix(expand.grid(a = 0:1, b = 0:1, c = 0:1, d = 0:1))
+ising_graph <- matrix(c(0, .72, 0, .4, .72, 0, -.5, 0,
+                        0, -.5, 0, .7, .4, 0, .7, 0), 4)
+thresholds <- c(-0.4, 0.3, -0.25, 0.1)
+simulate_group <- function(beta, group) {
+  log_weight <- beta * (drop(states %*% thresholds) +
+    rowSums((states %*% ising_graph) * states) / 2)
+  selected <- sample.int(nrow(states), 1200, replace = TRUE,
+                         prob = exp(log_weight - max(log_weight)))
+  data.frame(states[selected, ], group = group)
+}
+binary_data <- rbind(simulate_group(1, "A"), simulate_group(1.55, "B"))
+head(binary_data)
+
+temperature <- TemperatureNet(
+  binary_data, vars = c("a", "b", "c", "d"), groups = "group", reference = "A"
+)
+
+summary(temperature)
+temperature$comparisons
+```
+
+汇总表给出逆温度 `beta` 和温度 `1 / beta`。默认稠密模型约束两组边权相等，各组阈值分别估计。稀疏和部分剪枝结果属于实验性分析，选择后的 p 值和区间留空。
+
+### 高斯网络拟合指标校准
+
+`NetworkFitCalibration()` 按连续高斯网络和指定样本量校准 CFI、TLI、RMSEA 和 SRMR。各指标的阈值在独立模拟样本中验证。可指定拟合模型遗漏的边，检查各指标识别该类误设的频率。
+
+```r
+library(quickNet)
+network <- matrix(c(0, 0.25, 0, 0.25, 0, 0.2, 0, 0.2, 0), 3)
+dimnames(network) <- list(c("a", "b", "c"), c("a", "b", "c"))
+
+calibration <- NetworkFitCalibration(
+  network = network, n = 120, nsim = 10, seed = 24,
+  misspecification = data.frame(from = "a", to = "c", weight = 0.25),
+  control = list(design_source = "prespecified")
+)
+
+summary(calibration)
+table(calibration$draws$scenario, calibration$draws$fit_success)
+```
+
+小规模模拟用于演示操作流程。阈值、实际特异度和灵敏度取决于所指定的网络、样本量及误设情形。可在 `draws` 中查看逐次拟合及失败记录。
+
+### 网络总分的稳态分布
+
+`NetworkLandscape()` 汇总模型隐含的总分分布。小型 Ising 网络用精确枚举求解，稳定的一阶高斯 VAR 使用个体内稳态分布的解析结果。
+
+```r
+library(quickNet)
+ising_landscape <- NetworkLandscape(list(
+  omega = matrix(0, 2, 2), tau = c(0, 0), beta = 1
+), split = 1)
+ising_landscape$table
+plot(ising_landscape)
+
+var_landscape <- NetworkLandscape(list(
+  B = matrix(c(0.35, 0.30, -0.08, 0.28), 2),
+  Sigma = matrix(c(1, 0.38, 0.38, 1), 2), nu = c(0.15, -0.20)
+))
+summary(var_landscape)
+quicknet_report(var_landscape)
+```
+
+示例中的两个 Ising 节点相互独立，取值为 1 的概率均为 0.5，因此总分 0、1、2 的概率依次为 0.25、0.50、0.25。`split` 用于划分总分区间。高斯示例中的 `nu` 是截距，函数据此计算稳态均值。
+
+相关方法、比较细节和复现记录见[方法与验证说明](docs/methods-integration.md)。
 
 ### 导出图和表
 
@@ -1407,10 +1676,23 @@ cat(readLines(file.path(export_dir, "report.txt")), sep = "\n")
 - 中心性解释的谨慎边界：Bringmann, L. F., Elmer, T., Epskamp, S., Krause, R. W., Schoch, D., Wichers, M., Wigman, J. T. W., & Snippe, E. (2019). What do centrality measures measure in psychological networks? *Journal of Abnormal Psychology, 128*(8), 892-903. https://doi.org/10.1037/abn0000446
 
 
+- 随机截距面板模型的平稳性。Epskamp, S., Park, H., Du, X., Majeed, N. M., & Isvoranu, A.-M. (2026). From RI-CLPM to panelGVAR: Evaluating stationarity in network modeling of panel data. *PsyArXiv preprint*. [DOI](https://doi.org/10.31234/osf.io/f4ypz_v1)
+- 纵向 VAR 的拟合诊断。Haslbeck, J. M. B., Jongerling, J., Siepe, B. S., Epskamp, S., & Waldorp, L. J. (2026). Model checking for vector autoregressive models. *PsyArXiv preprint*. [DOI](https://doi.org/10.31234/osf.io/k6uz4_v3)
+- 总分筛选后的 Ising 修正。Boot, J., de Ron, J., Haslbeck, J., & Epskamp, S. (2025). Correcting for selection bias after conditioning on a sum score in the Ising model. *Behavior Research Methods, 57*(12), 341. [DOI](https://doi.org/10.3758/s13428-025-02820-1)
+- 面板和时间序列网络的 IVPP 比较。Du, X., Urnes Johnson, S., & Epskamp, S. (2026). The invariance partial pruning approach to the network comparison in time-series and panel data. *Psychological Methods, 31*(4), 749–767. [DOI](https://doi.org/10.1037/met0000824)
+- 个人网络不变性检验。Hoekstra, R. H. A., Epskamp, S., Nierenberg, A. A., Borsboom, D., & McNally, R. J. (2026). Testing similarity in longitudinal networks: The Individual Network Invariance Test. *Psychological Methods, 31*(5), 844–870. [DOI](https://doi.org/10.1037/met0000638)
+- 多层 VAR 网络的组间比较。Haslbeck, J. M. B., Epskamp, S., & Waldorp, L. J. (2025). Testing for group differences in multilevel vector autoregressive models. *Behavior Research Methods, 57*(3), 100. [DOI](https://doi.org/10.3758/s13428-024-02541-x)
+- Ising 网络相对温度。Kong, Y., & Epskamp, S. (2026). Estimating network temperature through multi-group Ising modeling. *PsyArXiv preprint*. [DOI](https://doi.org/10.31234/osf.io/deu2p_v1)
+- 基于模拟的 GGM 拟合阈值。Du, X., & Epskamp, S. (2026). Dynamical fit index cutoffs for Gaussian graphical models. *PsyArXiv preprint*. [DOI](https://doi.org/10.31234/osf.io/5wj2y_v2)
+- 个人网络的稳态景观。Hoekstra, R. H. A., de Ron, J., Epskamp, S., Robinaugh, D. J., & Borsboom, D. (2026). Mapping the dynamics of idiographic network models to the network theory of psychopathology. *Behavior Research Methods, 58*(5), 130. [DOI](https://doi.org/10.3758/s13428-026-03009-w)
+- Ising 网络的稳定性景观。Cui, J., Lunansky, G., Lichtwarck-Aschoff, A., Mendoza, N. B., & Hasselman, F. (2026). Quantifying the stability landscapes of psychological networks. *Behavior Research Methods, 58*(3), 68. [DOI](https://doi.org/10.3758/s13428-025-02917-7)
+
 ## 版本更新
 
 ### 开发版本
 
+- 新增面板平稳性检验和 mlVAR 拟合诊断，以及 IVPP、INIT 和实验性 mnet 固定效应比较。
+- 新增 Ising 总分筛选修正、两组相对温度估计、GGM 拟合指标校准和网络总分稳态分布。
 - 新增统一的 `quicknet_fit` 对象，用于横断面和纵向网络模型。
 - 扩展横断面模型支持，通过一致的 `quickNet()` 接口支持 EBICglasso、相关网络、偏相关网络、Ising、有序分类网络和 MGM。
 - 新增纵向网络接口：`PanelNet()` 用于横滞后面板网络，`LongitudinalNet()` 用于 `graphicalVAR` 和 `mlVAR` 模型。
